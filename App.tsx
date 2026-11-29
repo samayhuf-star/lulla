@@ -22,7 +22,7 @@ import { addUsed, loadUsed, persistUsed, remainingSeconds, setUsedForQa } from '
 import {
   PAYWALL_SUB, PAYWALL_TITLE, blockedInMix, countsTowardPreview, isLocked, onPreviewEnded, tileAction,
 } from './src/access';
-import { Onboarding, onboardingDone } from './src/Onboarding';
+import { Onboarding, onboardingDone, getProfile, categoryFor } from './src/Onboarding';
 import { getPushConsent, initPush, setPushConsent } from './src/push';
 import { buy, initIAP, loadPlans, onEntitlementChange, refreshEntitlements, restore, type Plan } from './src/purchases';
 
@@ -317,7 +317,7 @@ export default function App() {
     <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={styles.fill}>
       <StatusBar style="light" />
       <Modal visible={showOnboarding} animationType="none" onRequestClose={() => {}}>
-        <Onboarding onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); if (!premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
+        <Onboarding onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); getProfile().then((p) => { const c = categoryFor(p); if (c && (CATEGORIES as string[]).includes(c)) setCat(c as Category); }); if (!premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
       </Modal>
       <SafeAreaView style={styles.fill}>
         <View style={styles.header}>

@@ -9,7 +9,8 @@ const KEY = 'lulla.push.consent.v1';
 let started = false;
 
 export async function initPush() {
-  if (started || !APP_ID) return;
+  // Guard: skip push when the app id is missing or still a placeholder (e.g. PENDING).
+  if (started || !APP_ID || !/^[0-9a-f-]{36}$/i.test(APP_ID)) return;
   try {
     OneSignal.setConsentRequired(true);
     OneSignal.initialize(APP_ID);
