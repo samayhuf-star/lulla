@@ -7,7 +7,6 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as SplashScreen from 'expo-splash-screen';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 
 import { CATEGORIES, SOUNDS, SOUND_BY_ID, TIMER_OPTIONS, Category } from './src/catalog';
 import { planTimer, timerDone, timerGain, type TimerMinutes, type TimerPlan } from './src/timer';
@@ -142,6 +141,7 @@ export default function App() {
 
     (async () => {
       await mixer.init();
+      if (mixer.audioError) Alert.alert('Audio problem', `${mixer.audioError}\n\nTry closing and reopening Lulla.`);
       await loadUsed();
       setRemaining(remainingSeconds());
     })();
@@ -175,15 +175,13 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (mixer.playing) activateKeepAwakeAsync('lulla'); else deactivateKeepAwake('lulla');
-  });
+  // Sounds keep playing with the screen locked (background audio is on), so the screen is not held awake.
 
   // 1s heartbeat: trial accounting (timestamp-based, robust to JS throttling) + sleep timer
   useEffect(() => {
     const id = setInterval(() => {
       const now = nowMs();
-      const delta = Math.min(5, Math.max(0, (now - lastTick.current) / 1000));
+      const delta = Math.min(FREE_SECONDS, Math.max(0, (now - lastTick.current) / 1000));
       lastTick.current = now;
 
       // Only premium sounds use the preview clock. Free sounds never stop for it.

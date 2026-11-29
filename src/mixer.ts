@@ -41,6 +41,8 @@ class Mixer {
   private artworkUrl: string | undefined;
   private internalChange = 0; // >0 while the mixer itself is changing play state
   playing = false;
+  /** Set when the audio session could not be configured; the UI shows it instead of failing silently. */
+  audioError: string | null = null;
 
   /** Called before a lock-screen play is honoured; return false to refuse (e.g. trial used up). */
   setRemotePlayGuard(guard: () => boolean) {
@@ -62,8 +64,9 @@ class Mixer {
         shouldPlayInBackground: true,
         interruptionMode: 'doNotMix',
       });
-    } catch {
-      /* ignore */
+      this.audioError = null;
+    } catch (e: any) {
+      this.audioError = String(e?.message || 'Audio could not be set up. Sounds may not play with the screen off.');
     }
     try {
       const control = createAudioPlayer(require('../assets/silence.m4a'));
@@ -89,6 +92,7 @@ class Mixer {
     } catch {
       /* artwork is optional */
     }
+    this.emit();
   }
 
   subscribe(l: Listener) {
