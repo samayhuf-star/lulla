@@ -85,7 +85,7 @@ jobs:
 
       - name: Pods
         working-directory: ios
-        run: pod install
+        run: pod install --repo-update
 
       - name: QA UI test host + StoreKit config (CI only)
         run: |
