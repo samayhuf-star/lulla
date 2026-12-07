@@ -6,6 +6,11 @@ name: Redesign screenshots
 
 on:
   workflow_dispatch:
+  # Runs when this branch is pushed. workflow_dispatch is not callable until the
+  # file is on the default branch, and this change must not land on main yet.
+  push:
+    branches:
+      - redesign/dark-orange
 
 concurrency:
   group: lulla-redesign-shots-${{ github.ref }}
