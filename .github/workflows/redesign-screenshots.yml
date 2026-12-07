@@ -45,9 +45,12 @@ jobs:
           set -euo pipefail
           # with-environment.sh sources this before react-native-xcode.sh.
           # Debug simulator builds otherwise skip bundling and wait for Metro.
+          # Expo's Debug script sets SKIP_BUNDLING=1, then sources this file again
+          # so a later unset is what actually embeds main.jsbundle.
           cat >> ios/.xcode.env.local << 'EOF'
           export EXPO_PUBLIC_LULLA_QA=1
           export FORCE_BUNDLING=1
+          unset SKIP_BUNDLING
           EOF
           python3 - << 'PY'
           import pathlib, sys
@@ -120,7 +123,8 @@ jobs:
           echo "APP=$APP" >> "$GITHUB_ENV"
           if [ ! -f "$APP/main.jsbundle" ]; then
             echo "embedded main.jsbundle missing in $APP"
-            find "$APP" -name '*.jsbundle' | head
+            find "$DERIVED_DATA" -name '*.jsbundle' | head
+            grep -n -E "SKIP_BUNDLING|FORCE_BUNDLING|jsbundle" "$OUT/xcodebuild.log" | tail -n 40 || true
             exit 1
           fi
 
