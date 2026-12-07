@@ -1,6 +1,6 @@
 """Original artwork for the Frequencies hero card (own work, Samay Vashsht).
 
-Drawn from scratch with numpy + Pillow: a cosmic indigo/purple gradient with soft nebula
+Drawn from scratch with numpy + Pillow: a charcoal field with glowing orange nebula
 clouds and star specks, and a simple glowing neon wireframe of a person sleeping on a
 pillow, a soft glow around the head and a faint frequency wave. No reference image is read, traced or embedded.
 
@@ -25,21 +25,21 @@ def lerp(a, b, t):
 def background(w, h):
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     u, v = x / w, y / h
-    deep = np.array([10, 12, 46], np.float32)      # night indigo
-    mid = np.array([44, 22, 104], np.float32)      # violet
-    edge = np.array([76, 29, 149], np.float32)     # purple (app accent family)
+    deep = np.array([18, 18, 18], np.float32)      # charcoal
+    mid = np.array([62, 28, 4], np.float32)        # ember
+    edge = np.array([245, 124, 0], np.float32)     # orange (app accent)
     t = np.clip(u * 0.8 + v * 0.25, 0, 1)[..., None]
     img = lerp(deep, mid, t)
-    img = lerp(img, edge, np.clip((u - 0.6) * 1.6, 0, 1)[..., None] * 0.6)
-    # nebula clouds: soft gaussian blobs, blue and magenta
-    for cx, cy, r, col, a in [(0.72, 0.35, 0.28, (59, 130, 246), 0.35), (0.88, 0.75, 0.22, (192, 38, 211), 0.30),
-                              (0.55, 0.85, 0.30, (99, 102, 241), 0.25), (0.97, 0.15, 0.18, (236, 72, 153), 0.18)]:
+    img = lerp(img, edge, np.clip((u - 0.6) * 1.6, 0, 1)[..., None] * 0.55)
+    # nebula clouds: soft gaussian blobs, orange and amber
+    for cx, cy, r, col, a in [(0.72, 0.35, 0.28, (255, 138, 0), 0.42), (0.88, 0.75, 0.22, (245, 124, 0), 0.34),
+                              (0.55, 0.85, 0.30, (120, 48, 0), 0.30), (0.97, 0.15, 0.18, (255, 183, 77), 0.22)]:
         d2 = ((u - cx) * (w / h)) ** 2 + (v - cy) ** 2
         g = np.exp(-d2 / (2 * (r * 0.6) ** 2))[..., None] * a
         img = img * (1 - g) + np.array(col, np.float32) * g
     # darker left side so the title stays readable
-    shade = np.clip(1 - u / 0.55, 0, 1)[..., None] ** 1.5 * 0.55
-    img = img * (1 - shade) + np.array([8, 8, 30], np.float32) * shade
+    shade = np.clip(1 - u / 0.55, 0, 1)[..., None] ** 1.5 * 0.62
+    img = img * (1 - shade) + np.array([10, 10, 10], np.float32) * shade
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
 
 
@@ -48,7 +48,7 @@ def stars(draw, w, h, n):
         x, y = rng.uniform(0.25, 1.0) * w, rng.uniform(0, 1) * h
         r = rng.choice([0.6, 0.8, 1.0, 1.4]) * SS
         a = int(rng.uniform(90, 230))
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=(235, 230, 255, a))
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=(255, 236, 214, a))
 
 
 def ellipse_pts(cx, cy, rx, ry, rot=0.0, n=90, a0=0.0, a1=2 * math.pi):
@@ -132,14 +132,14 @@ def render(scale):
     base = Image.alpha_composite(base, sky)
     lines = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     ld = ImageDraw.Draw(lines)
-    wave(ld, w, h, (103, 232, 249))
-    hx, hy, hr = sleeper(ld, w, h, (196, 181, 253))
+    wave(ld, w, h, (255, 138, 0))
+    hx, hy, hr = sleeper(ld, w, h, (255, 224, 178))
     # soft glow behind the head
     glow = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     for i, a in enumerate([55, 80, 120]):
         r = hr * (2.2 - 0.5 * i)
-        gd.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(232, 121, 249, a))
+        gd.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(255, 138, 0, a))
     glow = glow.filter(ImageFilter.GaussianBlur(hr * 0.6))
     base = Image.alpha_composite(base, glow)
     # neon: blurred copy of the wireframe under the sharp one

@@ -1,10 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Alert, FlatList, Linking, Modal, Platform, Pressable, SafeAreaView,
-  ScrollView, StyleSheet, Text, View, useWindowDimensions,
+  ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useFonts } from 'expo-font';
+import { GreatVibes_400Regular } from '@expo-google-fonts/great-vibes';
+import {
+  PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import * as Haptics from 'expo-haptics';
 import * as SplashScreen from 'expo-splash-screen';
 
@@ -21,17 +27,14 @@ import { addUsed, loadUsed, persistUsed, remainingSeconds, setUsedForQa } from '
 import {
   PAYWALL_SUB, PAYWALL_TITLE, blockedInMix, countsTowardPreview, isLocked, onPreviewEnded, tileAction,
 } from './src/access';
-import { Onboarding, onboardingDone, getProfile, categoryFor } from './src/Onboarding';
+import { Onboarding, onboardingDone, getProfile, categoryFor, type SleepProfile } from './src/Onboarding';
 import { getPushConsent, initPush, setPushConsent } from './src/push';
 import { buy, initIAP, loadPlans, onEntitlementChange, refreshEntitlements, restore, type Plan } from './src/purchases';
+import {
+  AnalogClock, C, FONT, Glyph, NeoCard, TimerRing, WaveBanner, WaveDivider, glyphForCategory, glyphForSound,
+} from './src/chrome';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
-
-const C = {
-  bg1: '#150a2e', bg2: '#2a1050', bg3: '#0b2a4a',
-  card: 'rgba(255,255,255,0.08)', cardOn: 'rgba(167,139,250,0.35)',
-  text: '#f5f3ff', sub: '#c4b5fd', accent: '#a78bfa', accent2: '#7c3aed',
-};
 
 const fmt = (s: number) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = Math.floor(s % 60);
@@ -45,6 +48,18 @@ const qaLog = (msg: string) => {
 };
 
 const nowMs = (): number => Date.now();
+
+const greetingFor = (d: Date) => {
+  const h = d.getHours();
+  if (h >= 5 && h < 12) return 'Good Morning,';
+  if (h >= 12 && h < 17) return 'Good Afternoon,';
+  if (h >= 17 && h < 21) return 'Good Evening,';
+  return 'Good Night,';
+};
+
+const dateLabel = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+const profileName = (raw: string) => raw.split('_').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
 // QA builds only: the plan lulla://qa/buy/<plan> should press once the paywall's plans load.
 let qaPendingBuy: 'monthly' | 'yearly' | null = null;
@@ -72,13 +87,18 @@ function heroTap(reduceMotion: boolean, select: (c: Category) => void) {
   select(HERO_CATEGORY);
 }
 
-export default function App() {
+function LullaApp() {
   const [premium, setPremium] = useState(false);
   const [remaining, setRemaining] = useState(FREE_SECONDS);
   const [, force] = useState(0);
   const [cat, setCat] = useState<Category | 'All'>('All');
+  const [query, setQuery] = useState('');
+  const [profile, setProfile] = useState<SleepProfile>({});
+  const [now, setNow] = useState(() => new Date());
+  const [onboardingKey, setOnboardingKey] = useState(0);
   // Square at default text size; taller (never clipped) when Dynamic Type makes the name wrap.
-  const tileMin = Math.floor((useWindowDimensions().width - 24 - 20) / 3);
+  const { width: windowWidth } = useWindowDimensions();
+  const tileMin = Math.floor((windowWidth - 24 - 20) / 3);
   const [showPaywall, setShowPaywall] = useState(false);
   const [showTimer, setShowTimer] = useState(false);
   const [showMix, setShowMix] = useState(false);
@@ -133,6 +153,7 @@ export default function App() {
   };
 
   // boot — hide the splash as soon as the UI is mounted. Never wait on StoreKit.
+  // Fonts are loaded before this component mounts, so the splash stays up until they are ready.
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
     if (!lastTick.current) lastTick.current = nowMs();
@@ -155,6 +176,7 @@ export default function App() {
     (async () => {
       await initPush();
       setPushOn(await getPushConsent());
+      setProfile(await getProfile());
       if (!QA_MODE && !(await onboardingDone())) setShowOnboarding(true);
     })();
 
@@ -181,6 +203,7 @@ export default function App() {
   useEffect(() => {
     const id = setInterval(() => {
       const now = nowMs();
+      setNow(new Date(now));
       const delta = Math.min(FREE_SECONDS, Math.max(0, (now - lastTick.current) / 1000));
       lastTick.current = now;
 
@@ -239,9 +262,12 @@ export default function App() {
         tapTile(cmd.id, premiumRef.current, () => setShowPaywall(true), () => { lastTick.current = nowMs(); });
         return;
       }
-      if (cmd.kind === 'close') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowCredits(false); return; }
+      if (cmd.kind === 'close') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowCredits(false); setShowMix(false); setShowOnboarding(false); return; }
       if (cmd.kind === 'credits') { setShowPaywall(false); setShowSettings(false); setShowCredits(true); return; }
       if (cmd.kind === 'settings') { setShowPaywall(false); setShowSettings(true); return; }
+      if (cmd.kind === 'mix') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowCredits(false); setShowOnboarding(false); setShowMix(true); return; }
+      if (cmd.kind === 'onboarding') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowMix(false); setShowCredits(false); setOnboardingKey((k) => k + 1); setShowOnboarding(true); return; }
+      if (cmd.kind === 'profile') { setProfile((p) => ({ ...p, name: profileName(cmd.name) })); return; }
       if (cmd.kind === 'preview') { setRemaining(setUsedForQa(cmd.state === 'used' ? FREE_SECONDS : 0)); return; }
       if (cmd.kind === 'timer') { setShowTimer(false); applyTimer(cmd.minutes); return; }
       if (cmd.kind === 'buy') { qaPendingBuy = cmd.plan; setShowSettings(false); setShowPaywall(false); setTimeout(() => setShowPaywall(true), 300); return; }
@@ -307,63 +333,94 @@ export default function App() {
     else setShowPaywall(true);
   };
 
-  const list = useMemo(() => (cat === 'All' ? SOUNDS : SOUNDS.filter((s) => s.category === cat)), [cat]);
+  const list = useMemo(() => {
+    const base = cat === 'All' ? SOUNDS : SOUNDS.filter((s) => s.category === cat);
+    const q = query.trim().toLowerCase();
+    return q ? base.filter((s) => s.name.toLowerCase().includes(q)) : base;
+  }, [cat, query]);
   const active = mixer.active();
   const sheetAnim = reduceMotion ? 'none' : 'slide';
+  const timerTotal = timerPlan ? (timerPlan.endMs - timerPlan.startMs) / 1000 : 0;
+  const clockProgress = timerPlan && timerTotal > 0 ? Math.max(0, Math.min(1, timerLeft / timerTotal)) : 1;
+  const timerChip = timerPlan ? fmt(timerLeft) : allNight ? 'All night' : 'No timer';
+  const chosenMinutes: number | null | undefined = !timerPlan && !allNight
+    ? undefined
+    : allNight ? null : Math.round((timerPlan!.endMs - timerPlan!.startMs) / 60000);
 
   return (
-    <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: C.bg }]}>
       <StatusBar style="light" />
       <Modal visible={showOnboarding} animationType="none" onRequestClose={() => {}}>
-        <Onboarding onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); getProfile().then((p) => { const c = categoryFor(p); if (c && (CATEGORIES as string[]).includes(c)) setCat(c as Category); }); if (!premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
+        <Onboarding key={onboardingKey} onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); getProfile().then((p) => { setProfile(p); const c = categoryFor(p); if (c && (CATEGORIES as string[]).includes(c)) setCat(c as Category); }); if (!premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
       </Modal>
       <SafeAreaView style={styles.fill}>
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.title} maxFontSizeMultiplier={1.4}>Lulla</Text>
-            <Text style={styles.subtitle} maxFontSizeMultiplier={1.6}>Sleep sounds, softly.</Text>
-          </View>
-          <View style={styles.headerRight}>
-          {premium ? (
-            <View style={[styles.pill, { backgroundColor: 'rgba(52,211,153,0.2)' }]}>
-              <Text style={[styles.pillText, { color: '#6ee7b7' }]} maxFontSizeMultiplier={1.6}>Premium</Text>
-            </View>
-          ) : (
-            <Pressable style={styles.pill} onPress={() => setShowPaywall(true)} accessibilityRole="button">
-              <Text style={styles.pillText} maxFontSizeMultiplier={1.6}>
-                {remaining > 0 && countsTowardPreview(active, false) ? `Preview ${fmt(remaining)}` : 'Unlock all'}
-              </Text>
-            </Pressable>
-          )}
-          <Pressable
-            style={styles.gear}
-            onPress={() => setShowSettings(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            hitSlop={8}
-          >
-            <Text style={styles.gearIcon} maxFontSizeMultiplier={1.3}>⚙️</Text>
-          </Pressable>
-          </View>
-        </View>
-
-        <FrequenciesHero selected={cat === HERO_CATEGORY} reduceMotion={reduceMotion} onPress={onHero} />
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catRow} contentContainerStyle={styles.catRowContent}>
-          {(['All', ...CATEGORIES] as const).map((c) => (
-            <Pressable key={c} onPress={() => setCat(c)} style={[styles.chip, cat === c && styles.chipOn]}>
-              <Text style={[styles.chipText, cat === c && { color: '#fff' }]} maxFontSizeMultiplier={2}>{c}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-
         <FlatList
           data={list}
           keyExtractor={(s) => s.id}
           numColumns={3}
-          contentContainerStyle={{ padding: 12, paddingBottom: 160 }}
-          columnWrapperStyle={{ gap: 10 }}
+          contentContainerStyle={{ paddingBottom: 180 }}
+          columnWrapperStyle={{ gap: 10, paddingHorizontal: 12 }}
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
+          ListHeaderComponent={(
+            <View>
+              <LinearGradient colors={[C.accent, C.accentDeep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.orangePanel}>
+                <View style={styles.header}>
+                  <View style={styles.headerRight}>
+                    {premium ? (
+                      <View style={[styles.pill, { backgroundColor: 'rgba(255,138,0,0.22)' }]}>
+                        <Text style={[styles.pillText, { color: C.accent }]} maxFontSizeMultiplier={1.6}>Premium</Text>
+                      </View>
+                    ) : (
+                      <Pressable style={styles.pill} onPress={() => setShowPaywall(true)} accessibilityRole="button">
+                        <Text style={styles.pillText} maxFontSizeMultiplier={1.6}>
+                          {remaining > 0 && countsTowardPreview(active, false) ? `Preview ${fmt(remaining)}` : 'Unlock all'}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      style={styles.gear}
+                      onPress={() => setShowSettings(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Settings"
+                      hitSlop={8}
+                    >
+                      <Glyph name="settings" size={18} />
+                    </Pressable>
+                  </View>
+                  <View style={styles.greetRow}>
+                    <NeoCard glow style={styles.greetCard}>
+                      <Text style={styles.title} maxFontSizeMultiplier={1.4}>{greetingFor(now)}</Text>
+                      {profile.name?.trim() ? (
+                        <Text style={styles.greetName} maxFontSizeMultiplier={1.6}>{profile.name.trim()}</Text>
+                      ) : null}
+                      <View style={styles.metaRow}>
+                        <View style={styles.chip}><Text style={styles.chipText} maxFontSizeMultiplier={2}>{dateLabel(now)}</Text></View>
+                        <View style={styles.chip}><Text style={styles.chipText} maxFontSizeMultiplier={2}>{profile.bedtime || 'Bedtime'}</Text></View>
+                        <View style={styles.chip}><Text style={styles.chipText} maxFontSizeMultiplier={2}>{timerChip}</Text></View>
+                      </View>
+                    </NeoCard>
+                    <AnalogClock date={now} progress={clockProgress} />
+                  </View>
+                </View>
+              </LinearGradient>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catRow} contentContainerStyle={styles.catRowContent}>
+                {(['All', ...CATEGORIES] as const).map((c) => {
+                  const on = cat === c;
+                  return (
+                    <Pressable key={c} onPress={() => setCat(c)} style={[styles.catTile, on && styles.catTileOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                      <Glyph name={glyphForCategory(c)} size={22} />
+                      <Text style={styles.catTileText} maxFontSizeMultiplier={2}>{c}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <FrequenciesHero selected={cat === HERO_CATEGORY} reduceMotion={reduceMotion} onPress={onHero} />
+              <WaveDivider width={windowWidth} />
+            </View>
+          )}
+          ListEmptyComponent={<Text style={styles.empty}>No matching sounds</Text>}
           renderItem={({ item }) => {
             const on = mixer.has(item.id);
             const locked = isLocked(item.id, premium);
@@ -380,7 +437,7 @@ export default function App() {
                     <Text style={styles.lockText} maxFontSizeMultiplier={1.6}>🔒 Premium</Text>
                   </View>
                 ) : null}
-                <Text style={styles.emoji} maxFontSizeMultiplier={1.3}>{item.emoji}</Text>
+                <Glyph name={glyphForSound(item.id)} size={28} />
                 <Text style={styles.tileName} maxFontSizeMultiplier={2}>{item.name}</Text>
                 {item.headphones ? (
                   <View style={styles.badge} accessibilityLabel="Use headphones">
@@ -396,17 +453,34 @@ export default function App() {
           <Text style={styles.qa} testID="qa-positions">{[qaLine, qaTimer].filter(Boolean).join('\n')}</Text>
         ) : null}
 
+        <View style={styles.searchWrap}>
+          <Glyph name="search" size={18} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search sounds"
+            placeholderTextColor={C.muted}
+            style={styles.searchInput}
+            autoCorrect={false}
+            autoCapitalize="none"
+            accessibilityLabel="Search sounds"
+            clearButtonMode="while-editing"
+          />
+        </View>
+
         {/* Bottom player */}
         <View style={styles.player}>
           <Pressable style={styles.sideBtn} onPress={() => setShowMix(true)}>
-            <Text style={styles.sideIcon} maxFontSizeMultiplier={1.3}>🎚️</Text>
+            <Glyph name="mix" size={22} />
             <Text style={styles.sideLabel} maxFontSizeMultiplier={1.6}>Mix{active.length ? ` · ${active.length}` : ''}</Text>
           </Pressable>
-          <Pressable style={[styles.playBtn, active.length === 0 && { opacity: 0.4 }]} onPress={onPlayPause}>
-            <Text style={styles.playIcon} maxFontSizeMultiplier={1.6}>{mixer.playing ? '❚❚' : '▶'}</Text>
-          </Pressable>
+          <View style={styles.playGlow}>
+            <Pressable style={[styles.playBtn, active.length === 0 && { opacity: 0.4 }]} onPress={onPlayPause} accessibilityRole="button" accessibilityLabel={mixer.playing ? 'Pause' : 'Play'}>
+              <Glyph name={mixer.playing ? 'pause' : 'play'} size={26} color="#121212" />
+            </Pressable>
+          </View>
           <Pressable style={styles.sideBtn} onPress={() => setShowTimer(true)}>
-            <Text style={styles.sideIcon} maxFontSizeMultiplier={1.3}>⏱️</Text>
+            <Glyph name="timer" size={22} />
             <Text style={styles.sideLabel} maxFontSizeMultiplier={1.6}>{timerPlan ? fmt(timerLeft) : allNight ? 'All night' : 'Timer'}</Text>
           </Pressable>
         </View>
@@ -416,23 +490,26 @@ export default function App() {
       <Modal visible={showMix} transparent animationType={sheetAnim} onRequestClose={() => setShowMix(false)}>
         <Pressable style={styles.backdrop} onPress={() => setShowMix(false)} />
         <View style={styles.sheet}>
-          <Text style={styles.sheetTitle}>Your mix</Text>
-          {active.length === 0 ? (
-            <Text style={styles.sub}>Tap sounds to layer them together.</Text>
-          ) : (
-            <ScrollView style={{ maxHeight: 360 }}>
-              {active.map((id) => (
-                <View key={id} style={styles.mixRow}>
-                  <View style={{ width: 130 }}>
-                    <Text style={styles.mixName}>{SOUND_BY_ID[id].emoji} {SOUND_BY_ID[id].name}</Text>
-                    {SOUND_BY_ID[id].headphones ? <Text style={styles.badgeInline}>Use headphones</Text> : null}
+          <Text style={styles.sheetTitle}>Current Mix</Text>
+          <NeoCard style={styles.mixCard}>
+            {active.length === 0 ? (
+              <Text style={styles.sub}>Tap sounds to layer them together.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 360 }}>
+                {active.map((id) => (
+                  <View key={id} style={styles.mixRow}>
+                    <View style={styles.mixIcon}><Glyph name={glyphForSound(id)} size={18} /></View>
+                    <View style={{ width: 108 }}>
+                      <Text style={styles.mixName}>{SOUND_BY_ID[id].name}</Text>
+                      {SOUND_BY_ID[id].headphones ? <Text style={styles.badgeInline}>Use headphones</Text> : null}
+                    </View>
+                    <VolumeBar value={mixer.volume(id)} onChange={(v) => mixer.setVolume(id, v)} />
+                    <Pressable onPress={() => mixer.toggle(id)} accessibilityLabel={`Remove ${SOUND_BY_ID[id].name}`}><Glyph name="close" size={16} /></Pressable>
                   </View>
-                  <VolumeBar value={mixer.volume(id)} onChange={(v) => mixer.setVolume(id, v)} />
-                  <Pressable onPress={() => mixer.toggle(id)}><Text style={styles.remove}>✕</Text></Pressable>
-                </View>
-              ))}
-            </ScrollView>
-          )}
+                ))}
+              </ScrollView>
+            )}
+          </NeoCard>
           {active.length > 0 && (
             <Pressable onPress={() => mixer.clear()} style={styles.clear}><Text style={styles.clearText}>Clear all</Text></Pressable>
           )}
@@ -444,19 +521,27 @@ export default function App() {
         <Pressable style={styles.backdrop} onPress={() => setShowTimer(false)} />
         <View style={styles.sheet}>
           <Text style={styles.sheetTitle}>Sleep timer</Text>
-          <ScrollView style={{ maxHeight: 560 }}>
-            {TIMER_OPTIONS.map((o) => (
-              <Pressable
-                key={o.label}
-                style={styles.timerRow}
-                onPress={() => {
-                  applyTimer(o.minutes);
-                  setShowTimer(false);
-                }}
-              >
-                <Text style={styles.timerText}>{o.label}</Text>
-              </Pressable>
-            ))}
+          <TimerRing
+            progress={timerPlan && timerTotal > 0 ? Math.max(0, Math.min(1, timerLeft / timerTotal)) : allNight ? 1 : 0}
+            label={timerPlan ? fmt(timerLeft) : allNight ? 'All night' : 'Off'}
+            sub={timerPlan ? 'remaining' : allNight ? 'keeps playing' : 'pick a duration'}
+          />
+          <ScrollView style={{ maxHeight: 220, marginTop: 16 }} contentContainerStyle={styles.timerChips}>
+            {TIMER_OPTIONS.map((o) => {
+              const on = chosenMinutes !== undefined && o.minutes === chosenMinutes;
+              return (
+                <Pressable
+                  key={o.label}
+                  style={[styles.chip, on && styles.chipOn]}
+                  onPress={() => {
+                    applyTimer(o.minutes);
+                    setShowTimer(false);
+                  }}
+                >
+                  <Text style={styles.chipText} maxFontSizeMultiplier={2}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         </View>
       </Modal>
@@ -497,9 +582,9 @@ export default function App() {
 
       {/* Sound credits (attributions from ASSET_LICENSES.md) */}
       <Modal visible={showCredits} animationType={sheetAnim} onRequestClose={() => setShowCredits(false)}>
-        <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={styles.fill}>
+        <View style={[styles.fill, { backgroundColor: C.bg }]}>
           <SafeAreaView style={styles.fill}>
-            <View style={[styles.header, { paddingBottom: 4 }]}>
+            <View style={[styles.header, { paddingBottom: 4, paddingHorizontal: 20 }]}>
               <Text style={styles.sheetTitle}>Sound credits</Text>
               <Pressable onPress={() => setShowCredits(false)} style={styles.close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" testID="credits-close">
                 <Text style={styles.closeText}>✕</Text>
@@ -522,21 +607,22 @@ export default function App() {
               </Pressable>
             </ScrollView>
           </SafeAreaView>
-        </LinearGradient>
+        </View>
       </Modal>
-    </LinearGradient>
+    </View>
   );
 }
 
 function VolumeBar({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const steps = 10;
   return (
-    <View style={styles.volRow}>
-      {Array.from({ length: steps }).map((_, i) => (
-        <Pressable key={i} hitSlop={4} onPress={() => onChange((i + 1) / steps)} style={styles.volCell}>
-          <View style={[styles.volDot, (i + 1) / steps <= value + 0.001 && styles.volDotOn]} />
-        </Pressable>
-      ))}
+    <View style={styles.volTrack}>
+      <View style={[styles.volFill, { width: `${Math.max(0, Math.min(1, value)) * 100}%` }]} />
+      <View style={styles.volRow}>
+        {Array.from({ length: steps }).map((_, i) => (
+          <Pressable key={i} hitSlop={4} onPress={() => onChange((i + 1) / steps)} style={styles.volCell} accessibilityRole="button" accessibilityLabel={`Volume ${i + 1} of ${steps}`} />
+        ))}
+      </View>
     </View>
   );
 }
@@ -555,9 +641,11 @@ async function runRestore(onUnlocked: () => void, setBusy?: (b: boolean) => void
 function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
   visible: boolean; onClose: () => void; onUnlocked: () => void; reduceMotion: boolean;
 }) {
+  const { width } = useWindowDimensions();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -593,119 +681,163 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
   };
 
   const doRestore = () => runRestore(onUnlocked, setBusy);
-
-
+  const selected = plans.find((p) => p.id === picked) ?? plans.find((p) => p.kind === 'yearly') ?? plans[0];
+  const perks = [`All ${SOUNDS.length} sleep sounds`, 'Lullabies, binaural tones and every nature scene', 'Layer any of them into your own mix'];
 
   return (
     <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
-      <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={styles.fill}>
-        <SafeAreaView style={[styles.fill, { padding: 24 }]}>
+      <View style={[styles.fill, { backgroundColor: C.bg }]}>
+        <SafeAreaView style={styles.fill}>
           <Pressable onPress={onClose} style={styles.close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" testID="paywall-close">
             <Text style={styles.closeText}>✕</Text>
           </Pressable>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={{ fontSize: 64, textAlign: 'center' }}>🌙</Text>
+          <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+            <WaveBanner width={width} height={150} />
+            <View style={styles.payScroll}>
+            <Text style={styles.payScript} maxFontSizeMultiplier={1.4}>Lulla Premium</Text>
             <Text style={styles.payTitle}>{PAYWALL_TITLE}</Text>
             <Text style={styles.paySub}>{PAYWALL_SUB}</Text>
-            {[`All ${SOUNDS.length} sleep sounds`, 'Lullabies, binaural tones and every nature scene', 'Layer any of them into your own mix'].map((t) => (
-              <Text key={t} style={styles.perk}>✓  {t}</Text>
+            {perks.map((t) => (
+              <View key={t} style={styles.perkRow}>
+                <View style={styles.perkIcon}><Glyph name="check" size={16} /></View>
+                <Text style={styles.perk}>{t}</Text>
+              </View>
             ))}
-          </View>
-          {plans.length === 0 ? (
-            <View style={[styles.cta, { backgroundColor: 'rgba(124,58,237,0.35)' }]}>
-              {busy ? <ActivityIndicator color="#fff" /> : (
-                <Text style={styles.ctaText}>{plansError ?? 'Prices will appear here when the store is ready.'}</Text>
-              )}
+            {plans.length === 0 ? (
+              <View style={[styles.cta, { backgroundColor: '#2A2A2A', marginTop: 18 }]}>
+                {busy ? <ActivityIndicator color="#fff" /> : (
+                  <Text style={[styles.ctaText, { color: C.text }]}>{plansError ?? 'Prices will appear here when the store is ready.'}</Text>
+                )}
+              </View>
+            ) : (
+              <>
+                {plans.map((plan) => {
+                  const on = selected?.id === plan.id;
+                  return (
+                    <Pressable key={plan.id} disabled={busy} onPress={() => setPicked(plan.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ marginTop: 10 }}>
+                      <NeoCard glow={on} radius={22} style={styles.planPad}>
+                        {plan.kind === 'yearly' ? <Text style={styles.best}>Best value</Text> : null}
+                        <Text style={styles.planText}>{planButtonText(plan)}</Text>
+                      </NeoCard>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  style={[styles.cta, { marginTop: 16 }, busy && { opacity: 0.6 }]}
+                  disabled={busy || !selected}
+                  onPress={() => { if (selected) onBuy(selected); }}
+                >
+                  {busy ? <ActivityIndicator color="#121212" /> : (
+                    <Text style={styles.ctaText}>{selected?.trialDays ? `Start ${selected.trialDays}-day free trial` : 'Continue'}</Text>
+                  )}
+                </Pressable>
+              </>
+            )}
+            <Text style={styles.fine}>
+              {plans.length
+                ? `${plans.some((p) => p.trialDays) ? 'After the free trial, the subscription starts automatically unless you cancel at least 24 hours before it ends. ' : ''}Subscriptions auto-renew until cancelled. Cancel anytime in your ${Platform.OS === 'ios' ? 'Apple ID' : 'Google Play'} subscription settings.`
+                : 'Subscription prices come from the App Store or Google Play and will show here once they load.'}
+            </Text>
+            <View style={styles.links}>
+              <Pressable onPress={doRestore}><Text style={styles.link}>Restore purchases</Text></Pressable>
+              <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={styles.link}>Terms</Text></Pressable>
+              <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={styles.link}>Privacy</Text></Pressable>
+              <Pressable onPress={() => Linking.openURL(SUPPORT_URL)}><Text style={styles.link}>Support</Text></Pressable>
             </View>
-          ) : plans.map((plan) => (
-            <Pressable
-              key={plan.id}
-              style={[styles.cta, { marginTop: 10 }, busy && { opacity: 0.6 }]}
-              disabled={busy}
-              onPress={() => onBuy(plan)}
-            >
-              {busy ? <ActivityIndicator color="#fff" /> : (
-                <Text style={styles.ctaText}>{planButtonText(plan)}</Text>
-              )}
-            </Pressable>
-          ))}
-          <Text style={styles.fine}>
-            {plans.length
-              ? `${plans.some((p) => p.trialDays) ? 'After the free trial, the subscription starts automatically unless you cancel at least 24 hours before it ends. ' : ''}Subscriptions auto-renew until cancelled. Cancel anytime in your ${Platform.OS === 'ios' ? 'Apple ID' : 'Google Play'} subscription settings.`
-              : 'Subscription prices come from the App Store or Google Play and will show here once they load.'}
-          </Text>
-          <View style={styles.links}>
-            <Pressable onPress={doRestore}><Text style={styles.link}>Restore purchases</Text></Pressable>
-            <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={styles.link}>Terms</Text></Pressable>
-            <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={styles.link}>Privacy</Text></Pressable>
-            <Pressable onPress={() => Linking.openURL(SUPPORT_URL)}><Text style={styles.link}>Support</Text></Pressable>
-          </View>
+            </View>
+          </ScrollView>
         </SafeAreaView>
-      </LinearGradient>
+      </View>
     </Modal>
   );
 }
 
+export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    GreatVibes_400Regular,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+  if (!fontsLoaded && !fontError) return null;
+  return <LullaApp />;
+}
+
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  badge: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(167,139,250,0.3)' },
-  badgeText: { color: C.text, fontSize: 9, fontWeight: '700' },
-  badgeInline: { color: C.sub, fontSize: 11, marginTop: 2 },
+  fill: { flex: 1, backgroundColor: C.bg },
+  badge: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(255,138,0,0.22)' },
+  badgeText: { color: C.text, fontFamily: FONT.bold, fontSize: 9 },
+  badgeInline: { color: C.muted, fontFamily: FONT.medium, fontSize: 11, marginTop: 2 },
   credit: { marginTop: 18 },
-  creditTitle: { color: C.text, fontSize: 16, fontWeight: '700', marginBottom: 4 },
-  creditBody: { color: C.sub, fontSize: 14, lineHeight: 20, marginBottom: 6 },
-  lock: { position: 'absolute', top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.45)' },
-  lockText: { color: '#fde68a', fontSize: 9, fontWeight: '800' },
-  gear: { marginLeft: 10, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
-  gearIcon: { fontSize: 18 },
-  close: { alignSelf: 'flex-end', width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
-  closeText: { color: C.text, fontSize: 20, fontWeight: '700' },
-  qa: { position: 'absolute', top: 54, left: 12, right: 12, color: '#fde68a', fontSize: 11, textAlign: 'center' },
-  headerRight: { flexDirection: 'row', alignItems: 'center' },
-  header: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
-  title: { color: C.text, fontSize: 30, fontWeight: '800', letterSpacing: 0.5 },
-  subtitle: { color: C.sub, fontSize: 13, marginTop: 2 },
-  pill: { backgroundColor: 'rgba(167,139,250,0.25)', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
-  pillText: { color: C.text, fontWeight: '700', fontSize: 13 },
-  // flexShrink 0: the row keeps its full height next to the sound grid instead of being squeezed
-  // (a squeezed horizontal ScrollView clips the chip labels top and bottom).
-  catRow: { flexGrow: 0, flexShrink: 0, marginVertical: 8 },
-  catRowContent: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
-  // No fixed height and no lineHeight: chips grow with Dynamic Type.
-  chip: { minHeight: 36, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: C.card, justifyContent: 'center' },
-  chipOn: { backgroundColor: C.accent2 },
-  chipText: { color: C.sub, fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  tile: { flex: 1 / 3, backgroundColor: C.card, borderRadius: 18, alignItems: 'center', justifyContent: 'center', padding: 8, borderWidth: 1, borderColor: 'transparent' },
-  tileOn: { backgroundColor: C.cardOn, borderColor: C.accent },
-  emoji: { fontSize: 34, marginBottom: 6 },
-  tileName: { color: C.text, fontSize: 12, textAlign: 'center', fontWeight: '600' },
-  player: { position: 'absolute', left: 16, right: 16, bottom: 24, backgroundColor: 'rgba(20,10,46,0.92)', borderRadius: 28, paddingVertical: 14, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: 'rgba(167,139,250,0.3)' },
+  creditTitle: { color: C.text, fontFamily: FONT.bold, fontSize: 16, marginBottom: 4 },
+  creditBody: { color: C.muted, fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, marginBottom: 6 },
+  lock: { position: 'absolute', top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.72)', borderWidth: 1, borderColor: 'rgba(255,138,0,0.45)' },
+  lockText: { color: C.accent, fontFamily: FONT.extra, fontSize: 9 },
+  gear: { marginLeft: 10, width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card },
+  close: { alignSelf: 'flex-end', width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: 'rgba(255,138,0,0.35)', marginRight: 16, marginTop: 4 },
+  closeText: { color: C.text, fontSize: 18, fontFamily: FONT.bold },
+  qa: { position: 'absolute', top: 54, left: 12, right: 12, color: '#FFD7A8', fontSize: 11, textAlign: 'center' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', width: '100%', justifyContent: 'flex-end' },
+  header: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10, justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16 },
+  orangePanel: { borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+  greetRow: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%' },
+  greetCard: { flex: 1, paddingHorizontal: 14, paddingVertical: 12 },
+  title: { fontFamily: FONT.script, color: C.text, fontSize: 36, lineHeight: 48 },
+  greetName: { color: C.text, fontFamily: FONT.bold, fontSize: 20, lineHeight: 26, marginTop: 2 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  pill: { backgroundColor: 'rgba(0,0,0,0.28)', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  pillText: { color: C.text, fontFamily: FONT.bold, fontSize: 13 },
+  catRow: { flexGrow: 0, flexShrink: 0, marginTop: 14, marginBottom: 4 },
+  catRowContent: { paddingHorizontal: 16, gap: 10, alignItems: 'center' },
+  catTile: { minWidth: 76, minHeight: 78, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,138,0,0.28)' },
+  catTileOn: { borderColor: C.accent, shadowColor: C.accent, shadowOpacity: 0.55, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
+  catTileText: { color: C.text, fontFamily: FONT.semibold, fontSize: 11, textAlign: 'center', marginTop: 6 },
+  chip: { minHeight: 36, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: '#141414', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,138,0,0.35)' },
+  chipOn: { backgroundColor: C.accentDeep, borderColor: C.accent },
+  chipText: { color: C.text, fontSize: 12, fontFamily: FONT.semibold, textAlign: 'center' },
+  tile: { flex: 1 / 3, backgroundColor: C.card, borderRadius: 22, alignItems: 'center', justifyContent: 'center', padding: 8, borderWidth: 1, borderColor: 'rgba(255,138,0,0.22)' },
+  tileOn: { borderColor: C.accent, backgroundColor: '#1A1006', shadowColor: C.accent, shadowOpacity: 0.55, shadowRadius: 14, shadowOffset: { width: 0, height: 0 } },
+  tileName: { color: C.text, fontFamily: FONT.semibold, fontSize: 12, textAlign: 'center', marginTop: 6 },
+  empty: { color: C.muted, fontFamily: FONT.medium, fontSize: 15, textAlign: 'center', marginTop: 24 },
+  searchWrap: { position: 'absolute', left: 16, right: 16, bottom: 112, height: 48, borderRadius: 24, backgroundColor: C.card, borderWidth: 1, borderColor: 'rgba(255,138,0,0.45)', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8 },
+  searchInput: { flex: 1, color: C.text, fontFamily: FONT.medium, fontSize: 15, paddingVertical: 0 },
+  player: { position: 'absolute', left: 16, right: 16, bottom: 18, backgroundColor: C.bgRaised, borderRadius: 32, paddingVertical: 8, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: 'rgba(255,138,0,0.35)' },
   sideBtn: { alignItems: 'center', minWidth: 64 },
-  sideIcon: { fontSize: 22 },
-  sideLabel: { color: C.sub, fontSize: 12, marginTop: 2, fontWeight: '600' },
-  playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.accent2, alignItems: 'center', justifyContent: 'center' },
-  playIcon: { color: '#fff', fontSize: 22, fontWeight: '800' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { backgroundColor: '#1d0f3d', padding: 20, paddingBottom: 36, borderTopLeftRadius: 26, borderTopRightRadius: 26 },
-  sheetTitle: { color: C.text, fontSize: 20, fontWeight: '800', marginBottom: 12 },
-  sub: { color: C.sub },
-  mixRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
-  mixName: { color: C.text, fontWeight: '600', width: 130 },
-  remove: { color: C.sub, fontSize: 20, paddingHorizontal: 8 },
-  volRow: { flexDirection: 'row', flex: 1, marginHorizontal: 6 },
-  volCell: { flex: 1, height: 28, alignItems: 'center', justifyContent: 'center' },
-  volDot: { width: '70%', height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.15)' },
-  volDotOn: { backgroundColor: C.accent },
+  sideLabel: { color: C.muted, fontFamily: FONT.semibold, fontSize: 12, marginTop: 2 },
+  playGlow: { shadowColor: C.accent, shadowOpacity: 0.85, shadowRadius: 16, shadowOffset: { width: 0, height: 0 }, borderRadius: 34, elevation: 8 },
+  playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
+  sheet: { backgroundColor: C.bgRaised, padding: 20, paddingBottom: 36, borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: 1, borderColor: 'rgba(255,138,0,0.35)' },
+  sheetTitle: { color: C.text, fontFamily: FONT.bold, fontSize: 20, marginBottom: 12 },
+  sub: { color: C.muted, fontFamily: FONT.regular, fontSize: 15, lineHeight: 22 },
+  mixCard: { paddingHorizontal: 12, paddingVertical: 8 },
+  mixRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+  mixIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: '#141414', alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  mixName: { color: C.text, fontFamily: FONT.semibold, width: 108 },
+  volTrack: { flex: 1, height: 28, marginHorizontal: 6, justifyContent: 'center' },
+  volFill: { position: 'absolute', left: 0, height: 6, borderRadius: 3, backgroundColor: C.accent },
+  volRow: { flexDirection: 'row', height: 28 },
+  volCell: { flex: 1, height: 28 },
   clear: { alignSelf: 'center', marginTop: 12, padding: 8 },
-  clearText: { color: '#fda4af', fontWeight: '700' },
-  timerRow: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.15)' },
-  timerText: { color: C.text, fontSize: 16, textAlign: 'center', fontWeight: '600' },
-  payTitle: { color: C.text, fontSize: 26, fontWeight: '800', textAlign: 'center', marginTop: 12 },
-  paySub: { color: C.sub, textAlign: 'center', marginTop: 6, marginBottom: 24 },
-  perk: { color: C.text, fontSize: 16, marginVertical: 6, paddingHorizontal: 24 },
-  cta: { backgroundColor: C.accent2, paddingVertical: 18, borderRadius: 999, alignItems: 'center' },
-  ctaText: { color: '#fff', fontSize: 17, fontWeight: '800', textAlign: 'center', paddingHorizontal: 12 },
-  fine: { color: C.sub, fontSize: 11, textAlign: 'center', marginTop: 12, lineHeight: 16 },
+  clearText: { color: '#FF8A80', fontFamily: FONT.bold },
+  timerChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8 },
+  timerRow: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,138,0,0.25)' },
+  timerText: { color: C.text, fontFamily: FONT.semibold, fontSize: 16, textAlign: 'center' },
+  payScroll: { paddingHorizontal: 24 },
+  payScript: { fontFamily: FONT.script, color: C.text, fontSize: 52, lineHeight: 64, textAlign: 'center', marginTop: -28 },
+  payTitle: { color: C.text, fontFamily: FONT.bold, fontSize: 22, textAlign: 'center', marginTop: 4 },
+  paySub: { color: C.muted, fontFamily: FONT.regular, textAlign: 'center', marginTop: 6, marginBottom: 16, fontSize: 14, lineHeight: 20 },
+  perkRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 6, gap: 10 },
+  perkIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,138,0,0.35)' },
+  perk: { color: C.text, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20, flex: 1 },
+  planPad: { paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center' },
+  best: { color: C.accent, fontFamily: FONT.extra, fontSize: 12, marginBottom: 4 },
+  planText: { color: C.text, fontFamily: FONT.semibold, fontSize: 15, textAlign: 'center' },
+  cta: { backgroundColor: C.accent, paddingVertical: 18, borderRadius: 999, alignItems: 'center' },
+  ctaText: { color: '#121212', fontSize: 17, fontFamily: FONT.extra, textAlign: 'center', paddingHorizontal: 12 },
+  fine: { color: C.muted, fontFamily: FONT.regular, fontSize: 11, textAlign: 'center', marginTop: 12, lineHeight: 16 },
   links: { flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 14, flexWrap: 'wrap' },
-  link: { color: C.sub, fontSize: 12, textDecorationLine: 'underline' },
+  link: { color: C.muted, fontFamily: FONT.medium, fontSize: 12, textDecorationLine: 'underline' },
 });

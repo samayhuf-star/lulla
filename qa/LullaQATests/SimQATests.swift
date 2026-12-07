@@ -54,6 +54,8 @@ final class SimQATests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // Debug simulator builds load the embedded JS bundle when this is set (Release ignores it).
+        app.launchEnvironment["EXPO_USE_EMBEDDED_BUNDLE"] = "1"
         app.launch()
         sleep(3)
         let fm = FileManager.default

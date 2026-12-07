@@ -1,0 +1,212 @@
+# Checkpoint-2 screenshots for the dark-orange redesign.
+# Manual trigger only. Builds a Debug iOS simulator app with expo prebuild + xcodebuild
+# (no EAS). Boots iPhone SE (3rd generation) and iPhone 16 Pro Max, opens each screen
+# through the QA deep links, and uploads the shots.
+name: Redesign screenshots
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: lulla-redesign-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Simulator screenshots
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: com.samay.lulla
+      OUT: /tmp/lulla-redesign-shots
+      DERIVED_DATA: ${{ github.workspace }}/ios/DerivedData
+      EXPO_PUBLIC_LULLA_QA: '1'
+      FORCE_BUNDLING: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Expo prebuild (iOS)
+        run: npx expo prebuild --platform ios --non-interactive --no-install
+
+      - name: Embed the JS bundle in the Debug simulator build
+        run: |
+          set -euo pipefail
+          # with-environment.sh sources this before react-native-xcode.sh.
+          # Debug simulator builds otherwise skip bundling and wait for Metro.
+          cat >> ios/.xcode.env.local << 'EOF'
+          export EXPO_PUBLIC_LULLA_QA=1
+          export FORCE_BUNDLING=1
+          EOF
+          python3 - << 'PY'
+          import pathlib, sys
+          files = list(pathlib.Path('ios').rglob('AppDelegate.swift'))
+          if not files:
+              sys.exit('no AppDelegate.swift after prebuild')
+          needle = 'return RCTBundleURLProvider.sharedSettings().jsBundleURL'
+          patched = 0
+          for path in files:
+              text = path.read_text()
+              if needle not in text:
+                  continue
+              if 'EXPO_USE_EMBEDDED_BUNDLE' in text:
+                  patched += 1
+                  continue
+              insert = '''if ProcessInfo.processInfo.environment["EXPO_USE_EMBEDDED_BUNDLE"] == "1" {
+            return Bundle.main.url(forResource: "main", withExtension: "jsbundle")
+          }
+          return RCTBundleURLProvider.sharedSettings().jsBundleURL'''
+              text = text.replace(needle, insert)
+              if 'import Foundation' not in text:
+                  text = 'import Foundation\n' + text
+              path.write_text(text)
+              patched += 1
+              print('patched', path)
+          if patched == 0:
+              sys.exit('AppDelegate bundle URL pattern not found; not guessing a second patch')
+          PY
+
+      - uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock', 'package-lock.json') }}
+          restore-keys: ${{ runner.os }}-pods-
+
+      - name: Pods
+        working-directory: ios
+        run: pod install
+
+      - name: QA UI test host + StoreKit config (CI only)
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          gem list -i xcodeproj >/dev/null 2>&1 || gem install xcodeproj --no-document --user-install
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          ruby qa/scripts/prepare-xcode-qa.rb | tee "$OUT/prepare.log"
+
+      - name: Boot iPhone SE and build the Debug simulator app
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          RT=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["isAvailable"] and x["platform"]=="iOS"]; print(r[-1]["identifier"])')
+          echo "RUNTIME=$RT" >> "$GITHUB_ENV"
+          echo "runtime $RT"
+          xcrun simctl list devicetypes | tee "$OUT/devicetypes.txt"
+          SE=$(xcrun simctl create "redesign iPhone SE (3rd generation)" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RT")
+          echo "SE_UDID=$SE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SE"
+          xcrun simctl bootstatus "$SE" -b
+          WS=$(ls -d ios/*.xcworkspace | head -n1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=$WS" >> "$GITHUB_ENV"
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -workspace "$WS" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$SE" -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            > "$OUT/xcodebuild.log" 2>&1 || { tail -n 120 "$OUT/xcodebuild.log"; exit 1; }
+          tail -n 20 "$OUT/xcodebuild.log"
+          APP=$(find "$DERIVED_DATA" -name '*.app' -path '*Debug-iphonesimulator*' ! -name '*-Runner.app' ! -path '*.app/*' | head -n1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          if [ ! -f "$APP/main.jsbundle" ]; then
+            echo "embedded main.jsbundle missing in $APP"
+            find "$APP" -name '*.jsbundle' | head
+            exit 1
+          fi
+
+      - name: Boot both phones and screenshot every screen
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          cp storekit/Lulla.storekit /tmp/Lulla.storekit
+          RT="$RUNTIME"
+          go() {
+            rm -f "$OUT/xcui-url-done"
+            printf 'lulla://qa/%s\n' "$1" > "$OUT/xcui-url.tmp"
+            mv -f "$OUT/xcui-url.tmp" "$OUT/xcui-url"
+            local i=0
+            while [ "$i" -lt 40 ]; do
+              [ -f "$OUT/xcui-url-done" ] && break
+              i=$((i + 1))
+              sleep 0.25
+            done
+            if [ ! -f "$OUT/xcui-url-done" ]; then
+              echo "host did not open lulla://qa/$1"
+              exit 1
+            fi
+            rm -f "$OUT/xcui-url-done"
+            sleep "${2:-2}"
+          }
+          shot() { xcrun simctl io "$UDID" screenshot "$OUT/$1.png"; }
+          finish_host() { touch "$OUT/xcui-done"; [ -n "${XCUI_PID:-}" ] && wait "$XCUI_PID" || true; XCUI_PID=""; }
+          run_one() {
+            local label="$1" type="$2" prefix="$3" existing="${4:-}"
+            if [ -n "$existing" ]; then
+              UDID="$existing"
+            else
+              UDID=$(xcrun simctl create "redesign $label" "$type" "$RT")
+              xcrun simctl boot "$UDID"
+              xcrun simctl bootstatus "$UDID" -b
+            fi
+            echo "$prefix $UDID $type" | tee -a "$OUT/devices.txt"
+            xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+            rm -f "$OUT/xcui-ready" "$OUT/xcui-done" "$OUT/xcui-url" "$OUT/xcui-url-done"
+            TEST_RUNNER_SIM_QA_OUT="$OUT" TEST_RUNNER_STOREKIT_CONFIG="/tmp/Lulla.storekit" \
+            xcodebuild test-without-building -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Debug \
+              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED_DATA" \
+              -resultBundlePath "$OUT/host-$prefix.xcresult" -only-testing:LullaQATests/SimQATests/testHoldAppForShellFlow \
+              > "$OUT/xcodebuild-test-$prefix.log" 2>&1 &
+            XCUI_PID=$!
+            for i in $(seq 1 180); do [ -f "$OUT/xcui-ready" ] && break; sleep 2; done
+            if [ ! -f "$OUT/xcui-ready" ]; then
+              echo "StoreKit host did not start for $label"
+              tail -n 80 "$OUT/xcodebuild-test-$prefix.log" || true
+              finish_host
+              exit 1
+            fi
+            sleep 6
+            go overlay/off 1
+            go profile/samay 2
+            shot "${prefix}-home"
+            go onboarding 2
+            shot "${prefix}-onboarding"
+            go close 1
+            go paywall 4
+            shot "${prefix}-paywall"
+            go close 1
+            go play/rain 3
+            go mix 2
+            shot "${prefix}-mix"
+            go close 1
+            go timer/30 1
+            go timersheet 2
+            shot "${prefix}-timer"
+            go close 1
+            go settings 2
+            shot "${prefix}-settings"
+            go credits 2
+            shot "${prefix}-credits"
+            finish_host
+            xcrun simctl shutdown "$UDID" || true
+          }
+          run_one "iPhone SE (3rd generation)" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation se "$SE_UDID"
+          run_one "iPhone 16 Pro Max" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max promax
+          missing=0
+          for f in se-home se-onboarding se-paywall se-mix se-timer se-settings se-credits \
+                   promax-home promax-onboarding promax-paywall promax-mix promax-timer promax-settings promax-credits; do
+            if [ ! -s "$OUT/$f.png" ]; then echo "missing $f.png"; missing=1; fi
+          done
+          ls -la "$OUT"/*.png
+          exit "$missing"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redesign-screenshots
+          path: /tmp/lulla-redesign-shots/*.png

@@ -51,7 +51,7 @@ export function FrequenciesHero({ selected, reduceMotion, onPress }: {
       >
         {/* Keeps the text readable over the art: indigo fading out to the right. */}
         <LinearGradient
-          colors={['rgba(10,12,46,0.85)', 'rgba(10,12,46,0.35)', 'rgba(10,12,46,0)']}
+          colors={['rgba(10,10,10,0.88)', 'rgba(10,10,10,0.35)', 'rgba(10,10,10,0)']}
           locations={[0, 0.45, 0.7]}
           start={{ x: 0, y: 0.5 }}
           end={{ x: 1, y: 0.5 }}
@@ -71,14 +71,14 @@ const styles = StyleSheet.create({
   wrap: { marginHorizontal: 16, marginTop: 4, marginBottom: 4 },
   glow: {
     position: 'absolute', top: -4, left: -4, right: -4, bottom: -4, borderRadius: 26,
-    backgroundColor: 'rgba(167,139,250,0.35)',
-    shadowColor: '#a78bfa', shadowOpacity: 0.9, shadowRadius: 18, shadowOffset: { width: 0, height: 0 },
+    backgroundColor: 'rgba(255,138,0,0.35)',
+    shadowColor: '#FF8A00', shadowOpacity: 0.9, shadowRadius: 18, shadowOffset: { width: 0, height: 0 },
   },
-  card: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(196,181,253,0.35)', backgroundColor: '#0a0c2e' },
+  card: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(255,138,0,0.45)', backgroundColor: '#0A0A0A' },
   art: { borderRadius: 22 },
   text: { width: '52%' },
-  cardOn: { borderColor: '#f5f3ff', borderWidth: 1.5 },
-  title: { color: '#f5f3ff', fontSize: 20, fontWeight: '800', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6 },
-  sub: { color: '#ddd6fe', fontSize: 12, marginTop: 3, lineHeight: 16 },
-  chev: { position: 'absolute', right: 14, top: 10, color: '#f5f3ff', fontSize: 26, fontWeight: '300' },
+  cardOn: { borderColor: '#FF8A00', borderWidth: 1.5 },
+  title: { color: '#FFFFFF', fontSize: 20, fontFamily: 'PlusJakartaSans_800ExtraBold', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6 },
+  sub: { color: '#FFD7A8', fontSize: 12, marginTop: 3, lineHeight: 16, fontFamily: 'PlusJakartaSans_500Medium' },
+  chev: { position: 'absolute', right: 14, top: 10, color: '#FF8A00', fontSize: 26, fontFamily: 'PlusJakartaSans_400Regular' },
 });
