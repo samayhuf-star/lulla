@@ -268,6 +268,13 @@ function LullaApp() {
       if (cmd.kind === 'mix') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowCredits(false); setShowOnboarding(false); setShowMix(true); return; }
       if (cmd.kind === 'onboarding') { setShowPaywall(false); setShowSettings(false); setShowTimer(false); setShowMix(false); setShowCredits(false); setOnboardingKey((k) => k + 1); setShowOnboarding(true); return; }
       if (cmd.kind === 'profile') { setProfile((p) => ({ ...p, name: profileName(cmd.name) })); return; }
+      if (cmd.kind === 'permissions') {
+        setShowPaywall(false); setShowMix(false); setShowTimer(false); setShowCredits(false); setShowOnboarding(false);
+        setPushOn(true);
+        setPushConsent(true);
+        setShowSettings(true);
+        return;
+      }
       if (cmd.kind === 'preview') { setRemaining(setUsedForQa(cmd.state === 'used' ? FREE_SECONDS : 0)); return; }
       if (cmd.kind === 'timer') { setShowTimer(false); applyTimer(cmd.minutes); return; }
       if (cmd.kind === 'buy') { qaPendingBuy = cmd.plan; setShowSettings(false); setShowPaywall(false); setTimeout(() => setShowPaywall(true), 300); return; }

@@ -1,7 +1,7 @@
 # Checkpoint-2 screenshots for the dark-orange redesign.
-# Manual trigger only. Builds a Debug iOS simulator app with expo prebuild + xcodebuild
-# (no EAS). Boots iPhone SE (3rd generation) and iPhone 16 Pro Max, opens each screen
-# through the QA deep links, and uploads the shots.
+# Manual trigger, and pushes to this branch. Release iOS simulator build via
+# expo prebuild + xcodebuild (no EAS). Release embeds main.jsbundle; Debug does not.
+# Boots iPhone SE (3rd generation) and iPhone 16 Pro Max and uploads the shots.
 name: Redesign screenshots
 
 on:
@@ -98,7 +98,7 @@ jobs:
           export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
           ruby qa/scripts/prepare-xcode-qa.rb | tee "$OUT/prepare.log"
 
-      - name: Boot iPhone SE and build the Debug simulator app
+      - name: Boot iPhone SE and build the Release simulator app
         run: |
           set -euo pipefail
           mkdir -p "$OUT"
@@ -114,12 +114,12 @@ jobs:
           SCHEME=$(basename "$WS" .xcworkspace)
           echo "WORKSPACE=$WS" >> "$GITHUB_ENV"
           echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
-          xcodebuild build-for-testing -workspace "$WS" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator \
+          xcodebuild build-for-testing -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$SE" -derivedDataPath "$DERIVED_DATA" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > "$OUT/xcodebuild.log" 2>&1 || { tail -n 120 "$OUT/xcodebuild.log"; exit 1; }
           tail -n 20 "$OUT/xcodebuild.log"
-          APP=$(find "$DERIVED_DATA" -name '*.app' -path '*Debug-iphonesimulator*' ! -name '*-Runner.app' ! -path '*.app/*' | head -n1)
+          APP=$(find "$DERIVED_DATA" -name '*.app' -path '*Release-iphonesimulator*' ! -name '*-Runner.app' ! -path '*.app/*' | head -n1)
           echo "APP=$APP" >> "$GITHUB_ENV"
           if [ ! -f "$APP/main.jsbundle" ]; then
             echo "embedded main.jsbundle missing in $APP"
@@ -166,7 +166,7 @@ jobs:
             xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
             rm -f "$OUT/xcui-ready" "$OUT/xcui-done" "$OUT/xcui-url" "$OUT/xcui-url-done"
             TEST_RUNNER_SIM_QA_OUT="$OUT" TEST_RUNNER_STOREKIT_CONFIG="/tmp/Lulla.storekit" \
-            xcodebuild test-without-building -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Debug \
+            xcodebuild test-without-building -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
               -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED_DATA" \
               -resultBundlePath "$OUT/host-$prefix.xcresult" -only-testing:LullaQATests/SimQATests/testHoldAppForShellFlow \
               > "$OUT/xcodebuild-test-$prefix.log" 2>&1 &
@@ -180,34 +180,31 @@ jobs:
             fi
             sleep 6
             go overlay/off 1
-            go profile/samay 2
-            shot "${prefix}-home"
             go onboarding 2
             shot "${prefix}-onboarding"
+            go close 1
+            go profile/samay 2
+            shot "${prefix}-home"
+            go play/rain 4
+            shot "${prefix}-player"
+            go mix 2
+            shot "${prefix}-deletes"
             go close 1
             go paywall 4
             shot "${prefix}-paywall"
             go close 1
-            go play/rain 3
-            go mix 2
-            shot "${prefix}-mix"
-            go close 1
-            go timer/30 1
-            go timersheet 2
-            shot "${prefix}-timer"
-            go close 1
             go settings 2
             shot "${prefix}-settings"
-            go credits 2
-            shot "${prefix}-credits"
+            go permissions 3
+            shot "${prefix}-permissions"
             finish_host
             xcrun simctl shutdown "$UDID" || true
           }
           run_one "iPhone SE (3rd generation)" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation se "$SE_UDID"
           run_one "iPhone 16 Pro Max" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max promax
           missing=0
-          for f in se-home se-onboarding se-paywall se-mix se-timer se-settings se-credits \
-                   promax-home promax-onboarding promax-paywall promax-mix promax-timer promax-settings promax-credits; do
+          for f in se-onboarding se-home se-player se-paywall se-settings se-deletes se-permissions \
+                   promax-onboarding promax-home promax-player promax-paywall promax-settings promax-deletes promax-permissions; do
             if [ ! -s "$OUT/$f.png" ]; then echo "missing $f.png"; missing=1; fi
           done
           ls -la "$OUT"/*.png
