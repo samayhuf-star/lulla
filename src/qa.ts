@@ -17,6 +17,10 @@
 //   lulla://qa/buy/monthly        open the paywall and press the Monthly (or yearly) plan button
 //   lulla://qa/restore            run Restore purchases (same handler as the Settings row)
 //   lulla://qa/overlay/off        hide the QA position overlay (store screenshots); overlay/on shows it
+//   lulla://qa/mix                open the mix sheet
+//   lulla://qa/onboarding         open onboarding on the first step
+//   lulla://qa/profile/<name>     set the in-memory greeting name (screenshot helper)
+//   lulla://qa/permissions        open Settings and request the existing notification permission
 export type QaCommand =
   | { kind: 'play'; ids: string[] }
   | { kind: 'tap'; id: string }
@@ -33,11 +37,15 @@ export type QaCommand =
   | { kind: 'wrap'; id: string }
   | { kind: 'buy'; plan: 'monthly' | 'yearly' }
   | { kind: 'restore' }
-  | { kind: 'overlay'; on: boolean };
+  | { kind: 'overlay'; on: boolean }
+  | { kind: 'mix' }
+  | { kind: 'onboarding' }
+  | { kind: 'profile'; name: string }
+  | { kind: 'permissions' };
 
 export function parseQaUrl(url: string | null | undefined): QaCommand | null {
   if (!url) return null;
-  const m = /^lulla:\/\/qa\/(play|stop|paywall|tap|close|settings|preview|timer|timersheet|cat|wrap|hero|credits|buy|restore|overlay)(?:\/([a-z0-9_,]+))?\/?$/.exec(url.trim());
+  const m = /^lulla:\/\/qa\/(play|stop|paywall|tap|close|settings|preview|timer|timersheet|cat|wrap|hero|credits|buy|restore|overlay|mix|onboarding|profile|permissions)(?:\/([a-z0-9_,]+))?\/?$/.exec(url.trim());
   if (!m) return null;
   const arg = m[2];
   switch (m[1]) {
@@ -49,7 +57,12 @@ export function parseQaUrl(url: string | null | undefined): QaCommand | null {
     case 'hero':
     case 'credits':
     case 'restore':
+    case 'mix':
+    case 'onboarding':
+    case 'permissions':
       return arg ? null : { kind: m[1] };
+    case 'profile':
+      return arg && !arg.includes(',') ? { kind: 'profile', name: arg } : null;
     case 'overlay':
       return arg === 'on' || arg === 'off' ? { kind: 'overlay', on: arg === 'on' } : null;
     case 'buy':

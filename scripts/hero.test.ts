@@ -12,10 +12,11 @@ const app = read('App.tsx');
 const hero = read('src/FrequenciesHero.tsx');
 
 describe('Frequencies hero card', () => {
-  it('renders on home, full width, above the category chips', () => {
+  it('renders on home, full width, after the category shortcuts and before the sound grid', () => {
     const at = app.indexOf('<FrequenciesHero');
     assert.ok(at > 0, 'hero is rendered');
-    assert.ok(at < app.indexOf('style={styles.catRow}'), 'hero comes before the category row');
+    assert.ok(app.indexOf('style={styles.catRow}') < at, 'category shortcuts come before the hero');
+    assert.ok(at < app.indexOf('styles.tile,'), 'hero comes before the sound grid');
     assert.match(hero, /testID="frequencies-hero"/);
     assert.match(hero, /marginHorizontal: 16/); // same side margins as the rest of home
     assert.match(hero, /require\('\.\.\/assets\/hero\/frequencies-hero\.png'\)/);

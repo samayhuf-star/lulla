@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon-v2.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#150a2e",
+    "backgroundColor": "#121212",
     "ios": {
       "bundleIdentifier": "com.samay.lulla",
       "supportsTablet": false,
@@ -18,7 +18,7 @@
           "remote-notification"
         ],
         "ITSAppUsesNonExemptEncryption": false,
-        "NSHumanReadableCopyright": "Copyright \u00a9 2026 Samay Vashsht"
+        "NSHumanReadableCopyright": "Copyright © 2026 Samay Vashsht"
       },
       "entitlements": {
         "aps-environment": "production"
@@ -85,7 +85,7 @@
       "package": "com.samay.lulla",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#150a2e",
+        "backgroundColor": "#121212",
         "foregroundImage": "./assets/android-icon-foreground-v2.png",
         "backgroundImage": "./assets/android-icon-background-v2.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -105,7 +105,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon-v2.png",
-          "backgroundColor": "#150a2e",
+          "backgroundColor": "#121212",
           "imageWidth": 200
         }
       ],
@@ -120,7 +120,8 @@
           "mode": "production",
           "disableLocation": true
         }
-      ]
+      ],
+      "expo-font"
     ],
     "extra": {
       "eas": {

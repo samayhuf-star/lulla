@@ -2,10 +2,10 @@
 // local sleep profile, then the full-screen paywall (which the listener can close).
 // Shown once; the choice is stored locally. QA builds skip it so the sim harness lands on Home.
 import React, { useState } from 'react';
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LinearGradient } from 'expo-linear-gradient';
 import { setPushConsent } from './push';
+import { C, FONT, WaveBanner } from './chrome';
 
 export const ONBOARDING_SCREENS = 10;
 const DONE_KEY = 'lulla.onboarding.done.v1';
@@ -59,9 +59,8 @@ const STEPS: Step[] = [
   { kind: 'reminders' },
 ];
 
-const C = { bg1: '#150a2e', bg2: '#2a1050', bg3: '#0b2a4a', text: '#f5f3ff', sub: '#c4b5fd', accent2: '#7c3aed', card: 'rgba(255,255,255,0.08)', cardOn: 'rgba(167,139,250,0.35)' };
-
 export function Onboarding({ onDone }: { onDone: () => void }) {
+  const { width } = useWindowDimensions();
   const [i, setI] = useState(0);
   const [profile, setProfile] = useState<SleepProfile>({});
   const step = STEPS[i];
@@ -87,25 +86,26 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={s.fill}>
+    <View style={s.fill}>
       <SafeAreaView style={s.fill}>
+        <WaveBanner width={width} height={96} />
         <View style={s.dots} accessibilityLabel={`Step ${i + 1} of ${STEPS.length}`}>
           {STEPS.map((_, n) => <View key={n} style={[s.dot, n === i && s.dotOn]} />)}
         </View>
         <ScrollView contentContainerStyle={s.body}>
           {step.kind === 'reminders' ? (
             <>
-              <Text style={s.emoji}>🔔</Text>
+              <View style={s.emojiTile}><Text style={s.emoji}>🔔</Text></View>
               <Text style={s.title}>Bedtime reminders?</Text>
               <Text style={s.sub}>An optional nudge at wind-down time, plus news when new sounds arrive. Off unless you turn it on; change it anytime in Settings.</Text>
             </>
           ) : (
             <>
-              <Text style={s.emoji}>{step.emoji}</Text>
+              <View style={s.emojiTile}><Text style={s.emoji}>{step.emoji}</Text></View>
               <Text style={s.title}>{step.title}</Text>
               <Text style={s.sub}>{step.body}</Text>
               {step.kind === 'name' ? (
-                <TextInput style={s.input} value={profile.name || ''} onChangeText={(t) => answer('name', t.slice(0, 30))} placeholder="Your first name" placeholderTextColor={C.sub} autoCapitalize="words" returnKeyType="done" accessibilityLabel="Your first name" testID="onboarding-name" />
+                <TextInput style={s.input} value={profile.name || ''} onChangeText={(t) => answer('name', t.slice(0, 30))} placeholder="Your first name" placeholderTextColor={C.muted} autoCapitalize="words" returnKeyType="done" accessibilityLabel="Your first name" testID="onboarding-name" />
               ) : null}
               {(step.kind === 'choice' ? step.options : step.kind === 'yesno' ? ['Yes', 'No'] : []).map((o) => (
                 <Pressable key={o} style={[s.opt, value === o && s.optOn]} onPress={() => answer((step as { key: keyof SleepProfile }).key, o)} accessibilityRole="button" accessibilityState={{ selected: value === o }}>
@@ -129,25 +129,26 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           )}
         </View>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  fill: { flex: 1 },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingTop: 16 },
+  fill: { flex: 1, backgroundColor: C.bg },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingTop: 8 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.25)' },
-  dotOn: { width: 18, backgroundColor: C.text },
+  dotOn: { width: 18, backgroundColor: C.accent },
   body: { flexGrow: 1, justifyContent: 'center', padding: 28 },
-  emoji: { fontSize: 64, textAlign: 'center', marginBottom: 16 },
-  title: { color: C.text, fontSize: 28, fontWeight: '700', textAlign: 'center', marginBottom: 12 },
-  sub: { color: C.sub, fontSize: 17, lineHeight: 24, textAlign: 'center', marginBottom: 20 },
-  input: { backgroundColor: C.card, color: C.text, fontSize: 18, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, marginTop: 8 },
-  opt: { backgroundColor: C.card, borderRadius: 14, padding: 16, marginBottom: 10 },
-  optOn: { backgroundColor: C.cardOn },
-  optText: { color: C.text, fontSize: 17, textAlign: 'center' },
+  emojiTile: { alignSelf: 'center', width: 84, height: 84, borderRadius: 22, backgroundColor: C.card, borderWidth: 1, borderColor: 'rgba(255,138,0,0.35)', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  emoji: { fontSize: 40, textAlign: 'center' },
+  title: { color: C.text, fontFamily: FONT.bold, fontSize: 28, textAlign: 'center', marginBottom: 12 },
+  sub: { color: C.muted, fontFamily: FONT.regular, fontSize: 17, lineHeight: 24, textAlign: 'center', marginBottom: 20 },
+  input: { backgroundColor: C.card, color: C.text, fontFamily: FONT.medium, fontSize: 18, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, marginTop: 8, borderWidth: 1, borderColor: 'rgba(255,138,0,0.4)' },
+  opt: { backgroundColor: C.card, borderRadius: 16, padding: 16, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(255,138,0,0.22)' },
+  optOn: { borderColor: C.accent, backgroundColor: '#1A1006' },
+  optText: { color: C.text, fontFamily: FONT.medium, fontSize: 17, textAlign: 'center' },
   footer: { padding: 24, gap: 14 },
-  cta: { backgroundColor: C.accent2, borderRadius: 16, padding: 18, alignItems: 'center' },
-  ctaText: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  skip: { color: C.sub, fontSize: 16, textAlign: 'center' },
+  cta: { backgroundColor: C.accent, borderRadius: 999, padding: 18, alignItems: 'center' },
+  ctaText: { color: '#121212', fontFamily: FONT.extra, fontSize: 18 },
+  skip: { color: C.muted, fontFamily: FONT.medium, fontSize: 16, textAlign: 'center' },
 });

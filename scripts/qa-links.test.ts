@@ -18,6 +18,13 @@ describe('QA links for the public-runner sim flow (QA builds only)', () => {
     assert.deepEqual(parseQaUrl('lulla://qa/timer/2'), { kind: 'timer', minutes: 2 });
     assert.deepEqual(parseQaUrl('lulla://qa/overlay/off'), { kind: 'overlay', on: false });
     assert.equal(parseQaUrl('lulla://qa/overlay'), null);
+    assert.deepEqual(parseQaUrl('lulla://qa/mix'), { kind: 'mix' });
+    assert.equal(parseQaUrl('lulla://qa/mix/x'), null);
+    assert.deepEqual(parseQaUrl('lulla://qa/onboarding'), { kind: 'onboarding' });
+    assert.deepEqual(parseQaUrl('lulla://qa/profile/samay'), { kind: 'profile', name: 'samay' });
+    assert.equal(parseQaUrl('lulla://qa/profile'), null);
+    assert.deepEqual(parseQaUrl('lulla://qa/permissions'), { kind: 'permissions' });
+    assert.equal(parseQaUrl('lulla://qa/permissions/x'), null);
   });
   it('the QA hooks are gated on QA_MODE and use the real buy/restore', () => {
     const app = read('App.tsx');
