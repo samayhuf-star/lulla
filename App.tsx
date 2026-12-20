@@ -23,6 +23,7 @@ import {
 } from './src/access';
 import { Onboarding, onboardingDone, getProfile, categoryFor } from './src/Onboarding';
 import { getPushConsent, initPush, setPushConsent } from './src/push';
+import { ANDROID_FREE_WITH_ADS, BannerSlot, hasAllFeatures, initAds, maybeShowInterstitial, setAdsHidden, shouldHideAds } from './src/ads';
 import { buy, initIAP, loadPlans, onEntitlementChange, refreshEntitlements, restore, type Plan } from './src/purchases';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -98,9 +99,13 @@ export default function App() {
   const lastTick = useRef(0);
   const sinceSave = useRef(0);
 
+  // Android: every sound is free (hasAllFeatures); only real Premium (RevenueCat) removes the ads (shouldHideAds).
+  const unlocked = hasAllFeatures(premium);
   useEffect(() => {
-    premiumRef.current = premium;
-  }, [premium]);
+    premiumRef.current = unlocked;
+  }, [unlocked]);
+  useEffect(() => { setAdsHidden(shouldHideAds(premium)); }, [premium]);
+  useEffect(() => { initAds(); }, []); // Android only (no-op on iOS)
 
   /** Pick a sleep timer option. All night (null) schedules nothing: the loops play until stopped. */
   const applyTimer = (minutes: TimerMinutes) => {
@@ -331,7 +336,7 @@ export default function App() {
           ) : (
             <Pressable style={styles.pill} onPress={() => setShowPaywall(true)} accessibilityRole="button">
               <Text style={styles.pillText} maxFontSizeMultiplier={1.6}>
-                {remaining > 0 && countsTowardPreview(active, false) ? `Preview ${fmt(remaining)}` : 'Unlock all'}
+                {ANDROID_FREE_WITH_ADS ? 'Remove ads' : remaining > 0 && countsTowardPreview(active, false) ? `Preview ${fmt(remaining)}` : 'Unlock all'}
               </Text>
             </Pressable>
           )}
@@ -366,7 +371,7 @@ export default function App() {
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
           renderItem={({ item }) => {
             const on = mixer.has(item.id);
-            const locked = isLocked(item.id, premium);
+            const locked = isLocked(item.id, unlocked);
             return (
               <Pressable
                 onPress={() => onTile(item.id)}
@@ -411,6 +416,7 @@ export default function App() {
           </Pressable>
         </View>
       </SafeAreaView>
+      <BannerSlot />
 
       {/* Mix sheet */}
       <Modal visible={showMix} transparent animationType={sheetAnim} onRequestClose={() => setShowMix(false)}>
@@ -452,6 +458,7 @@ export default function App() {
                 onPress={() => {
                   applyTimer(o.minutes);
                   setShowTimer(false);
+                  maybeShowInterstitial();
                 }}
               >
                 <Text style={styles.timerText}>{o.label}</Text>
@@ -474,13 +481,13 @@ export default function App() {
         <Pressable style={styles.backdrop} onPress={() => setShowSettings(false)} />
         <View style={styles.sheet}>
           <Text style={styles.sheetTitle}>Settings</Text>
-          <Text style={[styles.sub, { marginBottom: 8 }]}>{premium ? 'Premium is active. Thank you.' : 'Rain, ocean, forest, fan, white and brown noise and 432 Hz Deep Sleep are free to play anytime.'}</Text>
+          <Text style={[styles.sub, { marginBottom: 8 }]}>{premium ? 'Premium is active. Thank you.' : ANDROID_FREE_WITH_ADS ? 'Every sound is free with ads. Premium removes all ads.' : 'Rain, ocean, forest, fan, white and brown noise and 432 Hz Deep Sleep are free to play anytime.'}</Text>
           <Pressable style={styles.timerRow} onPress={() => runRestore(() => { setPremium(true); setShowSettings(false); })} accessibilityRole="button">
             <Text style={styles.timerText}>Restore purchases</Text>
           </Pressable>
           {!premium ? (
             <Pressable style={styles.timerRow} onPress={() => { setShowSettings(false); setShowPaywall(true); }} accessibilityRole="button">
-              <Text style={styles.timerText}>Unlock all sounds</Text>
+              <Text style={styles.timerText}>{ANDROID_FREE_WITH_ADS ? 'Remove ads' : 'Unlock all sounds'}</Text>
             </Pressable>
           ) : null}
           <Pressable style={styles.timerRow} onPress={() => { const on = !pushOn; setPushOn(on); setPushConsent(on); }} accessibilityRole="switch" accessibilityState={{ checked: pushOn }}>
@@ -605,8 +612,8 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
           </Pressable>
           <View style={{ flex: 1, justifyContent: 'center' }}>
             <Text style={{ fontSize: 64, textAlign: 'center' }}>🌙</Text>
-            <Text style={styles.payTitle}>{PAYWALL_TITLE}</Text>
-            <Text style={styles.paySub}>{PAYWALL_SUB}</Text>
+            <Text style={styles.payTitle}>{ANDROID_FREE_WITH_ADS ? 'Remove all ads' : PAYWALL_TITLE}</Text>
+            <Text style={styles.paySub}>{ANDROID_FREE_WITH_ADS ? 'Every sound is already free with ads. Premium turns off every ad: banners, full-screen and app-open.' : PAYWALL_SUB}</Text>
             {[`All ${SOUNDS.length} sleep sounds`, 'Lullabies, binaural tones and every nature scene', 'Layer any of them into your own mix'].map((t) => (
               <Text key={t} style={styles.perk}>✓  {t}</Text>
             ))}

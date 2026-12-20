@@ -58,7 +58,7 @@ describe('premium sounds', () => {
       assert.equal(isLocked(id, true), false, id);
     }
     assert.match(app, /🔒 Premium/);
-    assert.match(app, /isLocked\(item\.id, premium\)/);
+    assert.match(app, /isLocked\(item\.id, unlocked\)/ /* Android: hasAllFeatures(premium) */);
   });
 
   it('a locked sound opens the paywall once the preview is used up', () => {
@@ -101,7 +101,7 @@ describe('paywall', () => {
       assert.doesNotMatch(text, /…/);
       assert.doesNotMatch(text, /\bAI\b|artificial intelligence/);
     }
-    assert.match(app, /\{PAYWALL_TITLE\}/);
+    assert.match(app, /PAYWALL_TITLE\}/);
     assert.match(app, /planButtonText\(plan\)/); // localized store price from RevenueCat, never hard-coded
   });
 });

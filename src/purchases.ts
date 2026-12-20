@@ -14,7 +14,9 @@ export type Plan = (typeof PRODUCT_CATALOG)[number] & {
 export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
 export type PlansLoad = { plans: Plan[]; error: string | null };
 
-const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+// Android public SDK key (from the android/rc-key branch); EXPO_PUBLIC_RC_ANDROID_KEY overrides it.
+const RC_ANDROID_KEY = process.env.EXPO_PUBLIC_RC_ANDROID_KEY ?? 'goog_kDYKkIpKAWbLBMXpiLZBpcTWcBI';
+const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : RC_ANDROID_KEY;
 const UNAVAILABLE = 'Plans unavailable right now. Please try again shortly.';
 const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
 let configured = false;
