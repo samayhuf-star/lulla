@@ -15,8 +15,12 @@ export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
 export type PlansLoad = { plans: Plan[]; error: string | null };
 
 // Android public SDK key (from the android/rc-key branch); EXPO_PUBLIC_RC_ANDROID_KEY overrides it.
+const ANDROID_STORE = (process.env.EXPO_PUBLIC_STORE ?? '').trim().toLowerCase();
+const USE_AMAZON = Platform.OS === 'android' && (ANDROID_STORE === 'amazon' || process.env.EXPO_PUBLIC_USE_AMAZON === 'true');
+const SKIP_ANDROID_BILLING = Platform.OS === 'android' && (ANDROID_STORE === 'samsung' || ANDROID_STORE === 'huawei');
 const RC_ANDROID_KEY = process.env.EXPO_PUBLIC_RC_ANDROID_KEY ?? 'goog_kDYKkIpKAWbLBMXpiLZBpcTWcBI';
-const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : RC_ANDROID_KEY;
+const RC_AMAZON_KEY = process.env.EXPO_PUBLIC_RC_AMAZON_KEY ?? 'amzn_RCpLWByJCWSiRKXByOsdcGsEoqf';
+const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : (SKIP_ANDROID_BILLING ? '' : (USE_AMAZON ? RC_AMAZON_KEY : RC_ANDROID_KEY));
 const UNAVAILABLE = 'Plans unavailable right now. Please try again shortly.';
 const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
 let configured = false;
@@ -35,7 +39,8 @@ export async function initIAP(): Promise<boolean> {
   if (configured) return true;
   if (!KEY) return false;
   try {
-    Purchases.configure({ apiKey: KEY });
+    if (USE_AMAZON) Purchases.configure({ apiKey: KEY, useAmazon: true });
+    else Purchases.configure({ apiKey: KEY });
     Purchases.addCustomerInfoUpdateListener((info) => emitPremium(isPremium(info)));
     configured = true;
   } catch (e) {
