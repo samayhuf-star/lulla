@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, FlatList, Linking, Modal, Platform, Pressable, SafeAreaView,
+  AccessibilityInfo, ActivityIndicator, Alert, FlatList, Linking, Modal, Pressable, SafeAreaView,
   ScrollView, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -24,6 +24,12 @@ import {
 import { Onboarding, onboardingDone, getProfile, categoryFor } from './src/Onboarding';
 import { getPushConsent, initPush, setPushConsent } from './src/push';
 import { buy, initIAP, loadPlans, onEntitlementChange, refreshEntitlements, restore, type Plan } from './src/purchases';
+import {
+  LOADING_PRICES, PLANS_UNAVAILABLE, PRICES_PENDING, RETRY_LABEL, autoRenewCopy,
+} from './src/paywallCopy';
+import {
+  paywallPlansPhase, purchaseFeedback, restoreEmptyAlert, restoreFailedAlert, shouldShowPlanButtons, shouldShowRetry,
+} from './src/paywallUi';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -546,9 +552,13 @@ async function runRestore(onUnlocked: () => void, setBusy?: (b: boolean) => void
   setBusy?.(true);
   try {
     if (await restore()) onUnlocked();
-    else Alert.alert('Nothing to restore', 'No active subscription was found for this account.');
+    else {
+      const empty = restoreEmptyAlert();
+      Alert.alert(empty.title, empty.message);
+    }
   } catch (e: unknown) {
-    Alert.alert('Restore failed', e instanceof Error ? e.message : 'Please try again.');
+    const failed = restoreFailedAlert(e instanceof Error ? e.message : undefined);
+    Alert.alert(failed.title, failed.message);
   } finally { setBusy?.(false); }
 }
 
@@ -557,11 +567,16 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
 }) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [plansError, setPlansError] = useState<string | null>(null);
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [reloadToken, setReloadToken] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
+    setPlans([]);
+    setPlansError(null);
+    setPlansLoading(true);
     loadPlans().then((result) => {
       if (cancelled) return;
       setPlans(result.plans);
@@ -575,22 +590,32 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
         if (want && !plan) qaLog(`buy ${want}: no such plan loaded`);
         if (plan) { qaLog(`buy ${plan.id}: pressing [${planButtonText(plan)}]`); setTimeout(() => { qaBuyPlan(plan); }, 2500); }
       }
+    }).catch((e: unknown) => {
+      if (cancelled) return;
+      setPlans([]);
+      setPlansError(PLANS_UNAVAILABLE);
+      if (QA_MODE) qaLog(`plans: error ${String(e)}`);
+    }).finally(() => {
+      if (!cancelled) setPlansLoading(false);
     });
     return () => { cancelled = true; };
-  }, [visible]);
+  }, [visible, reloadToken]);
 
   const onBuy = async (plan: Plan) => {
     setBusy(true);
     try {
       const result = await buy(plan);
       if (QA_MODE) qaLog(`buy ${plan.id}: ${result}`);
-      if (result === 'purchased') onUnlocked();
-      else if (result === 'pending') Alert.alert('Purchase pending', 'This purchase is waiting for approval.');
-      else if (result === 'error') Alert.alert('Purchase failed', 'Please try again.');
+      const feedback = purchaseFeedback(result);
+      if (feedback.kind === 'unlock') onUnlocked();
+      else if (feedback.kind === 'alert') Alert.alert(feedback.title, feedback.message);
     } catch (e: unknown) {
       Alert.alert('Purchase failed', e instanceof Error ? e.message : 'Please try again.');
     } finally { setBusy(false); }
   };
+
+  const retryPlans = () => setReloadToken((n) => n + 1);
+  const phase = paywallPlansPhase({ loading: plansLoading, planCount: plans.length, error: plansError });
 
   const doRestore = () => runRestore(onUnlocked, setBusy);
 
@@ -611,13 +636,25 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
               <Text key={t} style={styles.perk}>✓  {t}</Text>
             ))}
           </View>
-          {plans.length === 0 ? (
-            <View style={[styles.cta, { backgroundColor: 'rgba(124,58,237,0.35)' }]}>
-              {busy ? <ActivityIndicator color="#fff" /> : (
-                <Text style={styles.ctaText}>{plansError ?? 'Prices will appear here when the store is ready.'}</Text>
-              )}
+          {phase === 'loading' ? (
+            <View style={[styles.cta, { backgroundColor: 'rgba(124,58,237,0.35)' }]} testID="paywall-loading">
+              <ActivityIndicator color="#fff" />
+              <Text style={[styles.ctaText, { marginTop: 10 }]}>{LOADING_PRICES}</Text>
             </View>
-          ) : plans.map((plan) => (
+          ) : shouldShowRetry(phase) ? (
+            <View testID="paywall-error">
+              <Text style={styles.payError}>{plansError ?? PLANS_UNAVAILABLE}</Text>
+              <Pressable
+                style={[styles.cta, { marginTop: 10 }]}
+                onPress={retryPlans}
+                accessibilityRole="button"
+                accessibilityLabel={RETRY_LABEL}
+                testID="paywall-retry"
+              >
+                <Text style={styles.ctaText}>{RETRY_LABEL}</Text>
+              </Pressable>
+            </View>
+          ) : shouldShowPlanButtons(phase, plans.length) ? plans.map((plan) => (
             <Pressable
               key={plan.id}
               style={[styles.cta, { marginTop: 10 }, busy && { opacity: 0.6 }]}
@@ -628,11 +665,11 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
                 <Text style={styles.ctaText}>{planButtonText(plan)}</Text>
               )}
             </Pressable>
-          ))}
+          )) : null}
           <Text style={styles.fine}>
-            {plans.length
-              ? `${plans.some((p) => p.trialDays) ? 'After the free trial, the subscription starts automatically unless you cancel at least 24 hours before it ends. ' : ''}Subscriptions auto-renew until cancelled. Cancel anytime in your ${Platform.OS === 'ios' ? 'Apple ID' : 'Google Play'} subscription settings.`
-              : 'Subscription prices come from the App Store or Google Play and will show here once they load.'}
+            {phase === 'ready'
+              ? autoRenewCopy(plans.some((p) => p.trialDays))
+              : PRICES_PENDING}
           </Text>
           <View style={styles.links}>
             <Pressable onPress={doRestore}><Text style={styles.link}>Restore purchases</Text></Pressable>
@@ -702,6 +739,7 @@ const styles = StyleSheet.create({
   timerText: { color: C.text, fontSize: 16, textAlign: 'center', fontWeight: '600' },
   payTitle: { color: C.text, fontSize: 26, fontWeight: '800', textAlign: 'center', marginTop: 12 },
   paySub: { color: C.sub, textAlign: 'center', marginTop: 6, marginBottom: 24 },
+  payError: { color: C.sub, fontSize: 15, textAlign: 'center', lineHeight: 22, paddingHorizontal: 8 },
   perk: { color: C.text, fontSize: 16, marginVertical: 6, paddingHorizontal: 24 },
   cta: { backgroundColor: C.accent2, paddingVertical: 18, borderRadius: 999, alignItems: 'center' },
   ctaText: { color: '#fff', fontSize: 17, fontWeight: '800', textAlign: 'center', paddingHorizontal: 12 },
