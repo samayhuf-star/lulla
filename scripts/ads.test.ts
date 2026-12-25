@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const ads = readFileSync(new URL('../src/ads.tsx', import.meta.url), 'utf8');
+const ads = readFileSync(new URL('../src/ads.android.tsx', import.meta.url), 'utf8');
 const cfg = readFileSync(new URL('../app.config.js', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 const purchases = readFileSync(new URL('../src/purchases.ts', import.meta.url), 'utf8');

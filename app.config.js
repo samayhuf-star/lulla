@@ -12,7 +12,8 @@ module.exports = () => {
       ...(base.plugins || []),
       ['react-native-google-mobile-ads', { androidAppId: ADMOB_ANDROID_APP_ID, delayAppMeasurementInit: true }],
     ];
-    config.android = { ...base.android, versionCode: ANDROID_VERSION_CODE };
+    config.android = { ...base.android, versionCode: ANDROID_VERSION_CODE, googleServicesFile: './google-services.json' };
+    config.plugins = [...config.plugins, '@react-native-firebase/app'];
   }
   return config;
 };
