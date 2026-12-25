@@ -3,6 +3,10 @@
 import { Platform } from 'react-native';
 import Purchases, { PURCHASES_ERROR_CODE, type CustomerInfo, type PurchasesPackage } from 'react-native-purchases';
 import { ENTITLEMENT_ID, PRODUCT_CATALOG } from './config';
+import { findPackageForProduct, packagesForOffering, usablePrice, withTimeout } from './offerings';
+import { PLANS_UNAVAILABLE, RESTORE_UNAVAILABLE } from './paywallCopy';
+import { PLANS_LOAD_TIMEOUT_MS } from './paywallUi';
+import { classifyPurchaseError } from './purchaseErrors';
 
 export type Plan = (typeof PRODUCT_CATALOG)[number] & {
   price: string;
@@ -14,14 +18,8 @@ export type Plan = (typeof PRODUCT_CATALOG)[number] & {
 export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
 export type PlansLoad = { plans: Plan[]; error: string | null };
 
-// Android public SDK key (from the android/rc-key branch); EXPO_PUBLIC_RC_ANDROID_KEY overrides it.
-const ANDROID_STORE = (process.env.EXPO_PUBLIC_STORE ?? '').trim().toLowerCase();
-const USE_AMAZON = Platform.OS === 'android' && (ANDROID_STORE === 'amazon' || process.env.EXPO_PUBLIC_USE_AMAZON === 'true');
-const SKIP_ANDROID_BILLING = Platform.OS === 'android' && (ANDROID_STORE === 'samsung' || ANDROID_STORE === 'huawei');
-const RC_ANDROID_KEY = process.env.EXPO_PUBLIC_RC_ANDROID_KEY ?? 'goog_kDYKkIpKAWbLBMXpiLZBpcTWcBI';
-const RC_AMAZON_KEY = process.env.EXPO_PUBLIC_RC_AMAZON_KEY ?? 'amzn_RCpLWByJCWSiRKXByOsdcGsEoqf';
-const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : (SKIP_ANDROID_BILLING ? '' : (USE_AMAZON ? RC_AMAZON_KEY : RC_ANDROID_KEY));
-const UNAVAILABLE = 'Plans unavailable right now. Please try again shortly.';
+const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+const UNAVAILABLE = PLANS_UNAVAILABLE;
 const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
 let configured = false;
 const entitlementListeners = new Set<(isPremium: boolean) => void>();
@@ -37,10 +35,12 @@ const emitPremium = (value: boolean) => entitlementListeners.forEach((cb) => cb(
 /** Configure the SDK and listen for customer-info updates. Never restores or syncs. */
 export async function initIAP(): Promise<boolean> {
   if (configured) return true;
-  if (!KEY) return false;
+  if (!KEY) {
+    console.log('[lulla-rc]', 'configure skipped: missing RevenueCat SDK key');
+    return false;
+  }
   try {
-    if (USE_AMAZON) Purchases.configure({ apiKey: KEY, useAmazon: true });
-    else Purchases.configure({ apiKey: KEY });
+    Purchases.configure({ apiKey: KEY });
     Purchases.addCustomerInfoUpdateListener((info) => emitPremium(isPremium(info)));
     configured = true;
   } catch (e) {
@@ -68,12 +68,20 @@ async function trialDaysFor(p: PurchasesPackage): Promise<number | null> {
 export async function loadPlans(): Promise<PlansLoad> {
   if (!(await initIAP())) return { plans: [], error: UNAVAILABLE };
   try {
-    const offerings = await Purchases.getOfferings();
-    const pkgs = offerings.current?.availablePackages ?? [];
+    const offerings = await withTimeout(Purchases.getOfferings(), PLANS_LOAD_TIMEOUT_MS, 'getOfferings');
+    const pkgs = packagesForOffering(offerings);
     const plans: Plan[] = [];
     for (const def of PRODUCT_CATALOG) {
-      const p = pkgs.find((x) => x.identifier === def.pkg);
-      if (p) plans.push({ ...def, price: p.product.priceString, rcPackage: p, trialDays: await trialDaysFor(p) });
+      const p = findPackageForProduct(pkgs, def);
+      if (p && usablePrice(p.product.priceString)) {
+        plans.push({ ...def, price: p.product.priceString, rcPackage: p, trialDays: await trialDaysFor(p) });
+      }
+    }
+    if (!plans.length) {
+      console.log('[lulla-rc]', 'loadPlans: no priced packages', {
+        current: offerings.current?.identifier ?? null,
+        packageCount: pkgs.length,
+      });
     }
     return plans.length ? { plans, error: null } : { plans: [], error: UNAVAILABLE };
   } catch (e) {
@@ -109,6 +117,9 @@ export async function buy(plan: Plan): Promise<BuyResult> {
     return ok ? 'purchased' : 'error';
   } catch (e) {
     const err = e as { userCancelled?: boolean; code?: string };
+    const classified = classifyPurchaseError(err);
+    if (classified === 'cancelled' || classified === 'pending') return classified;
+    // Keep the SDK constants in the purchase path so a future code remap still matches.
     if (err?.userCancelled || err?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return 'cancelled';
     if (err?.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR) return 'pending';
     logErr('purchasePackage', e);
@@ -118,7 +129,9 @@ export async function buy(plan: Plan): Promise<BuyResult> {
 
 /** User-initiated only (Restore purchases on the paywall or in Settings). */
 export async function restore(): Promise<boolean> {
-  if (!(await initIAP())) return false;
+  if (!(await initIAP())) {
+    throw new Error(RESTORE_UNAVAILABLE);
+  }
   const ok = isPremium(await Purchases.restorePurchases());
   emitPremium(ok);
   return ok;
