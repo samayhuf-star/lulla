@@ -23,12 +23,17 @@ export async function getPushConsent(): Promise<boolean> {
   try { return (await AsyncStorage.getItem(KEY)) === '1'; } catch { return false; }
 }
 
-export async function setPushConsent(given: boolean) {
+/** Returns whether reminders are really on: false when the system permission was refused. */
+export async function setPushConsent(given: boolean): Promise<boolean> {
   try {
     await AsyncStorage.setItem(KEY, given ? '1' : '0');
     if (!started) await initPush();
-    if (!started) return;
+    if (!started) return false;
     OneSignal.setConsentGiven(given);
-    if (given) await OneSignal.Notifications.requestPermission(true);
+    if (!given) return false;
+    if (await OneSignal.Notifications.requestPermission(true)) return true;
+    OneSignal.setConsentGiven(false);
+    await AsyncStorage.setItem(KEY, '0');
   } catch { /* ignore */ }
+  return false;
 }

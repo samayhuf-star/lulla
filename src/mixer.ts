@@ -9,6 +9,8 @@ type Listener = () => void;
 interface Track {
   player: AudioPlayer;
   gain: number; // fade gain 0..1, multiplied with user volume and master
+  vol: number; // last user volume, kept so a removed sound fades out from its own level
+  sub?: { remove: () => void };
   ramp?: { from: number; to: number; start: number; dur: number; done?: () => void };
 }
 
@@ -39,6 +41,9 @@ class Mixer {
   private remotePlayGuard: () => boolean = () => true;
   private timerLeftSec: number | null = null;
   private artworkUrl: string | undefined;
+  private externallyPaused = false; // the last pause came from outside: lock screen, call or headphones
+  private refuseResume = false; // the sleep timer ended meanwhile, so the next outside play is not honoured
+  private pulseListeners = new Set<Listener>();
   private internalChange = 0; // >0 while the mixer itself is changing play state
   playing = false;
   /** Set when the audio session could not be configured; the UI shows it instead of failing silently. */
@@ -76,11 +81,15 @@ class Mixer {
       this.controlSub = control.addListener('playbackStatusUpdate', (st) => {
         const action = this.remote.onStatus(st, this.internalChange > 0, this.playing);
         if (action === 'play') {
-          if (this.volumes.size > 0 && this.remotePlayGuard()) this.play();
-          else this.setControlPlaying(false); // refused: put the lock screen back to paused
+          if (this.volumes.size > 0 && this.remotePlayGuard() && !this.refuseResume) this.play();
+          else {
+            this.refuseResume = false;
+            this.stopNow(); // refused: lock screen back to paused, and nothing keeps running silently
+          }
         } else if (action === 'pause') {
-          this.pause();
+          this.pause(true);
         }
+        this.pulse();
       });
     } catch {
       /* lock screen control is best effort */
@@ -93,6 +102,21 @@ class Mixer {
       /* artwork is optional */
     }
     this.emit();
+  }
+
+  /**
+   * Called about twice a second while anything plays, driven by the native players. JS timers can
+   * stop when the screen locks; these updates do not, so the sleep timer and fades rely on them.
+   */
+  onPulse(l: Listener) {
+    this.pulseListeners.add(l);
+    return () => {
+      this.pulseListeners.delete(l);
+    };
+  }
+  private pulse() {
+    this.tick();
+    this.pulseListeners.forEach((l) => l());
   }
 
   subscribe(l: Listener) {
@@ -135,7 +159,8 @@ class Mixer {
       const player = createAudioPlayer(SOUND_BY_ID[id].source);
       player.loop = true;
       player.volume = 0;
-      t = { player, gain: 0 };
+      t = { player, gain: 0, vol: DEFAULT_VOLUME };
+      t.sub = player.addListener('playbackStatusUpdate', () => this.pulse());
       this.tracks.set(id, t);
     }
     return t;
@@ -145,7 +170,7 @@ class Mixer {
     const t = this.tracks.get(id);
     if (!t) return;
     try {
-      t.player.volume = clamp01(this.volume(id) * (this.playing ? this.master : this.pausedMaster) * t.gain);
+      t.player.volume = clamp01((this.volumes.get(id) ?? t.vol) * (this.playing ? this.master : this.pausedMaster) * t.gain);
     } catch {
       /* player released */
     }
@@ -191,6 +216,7 @@ class Mixer {
     this.tracks.delete(id);
     this.internalChange++;
     try {
+      t.sub?.remove();
       t.player.pause();
       t.player.remove();
     } catch {
@@ -279,6 +305,8 @@ class Mixer {
 
   toggle(id: string) {
     if (this.volumes.has(id)) {
+      const leaving = this.tracks.get(id);
+      if (leaving) leaving.vol = this.volume(id);
       this.volumes.delete(id);
       if (this.playing) this.rampTo(id, 0, CROSSFADE_MS, () => this.release(id));
       else this.release(id);
@@ -287,15 +315,16 @@ class Mixer {
       const existed = this.tracks.has(id); // may still be fading out after a quick re-tap
       const t = this.ensureTrack(id);
       if (this.playing) {
-        if (!existed) {
-          t.gain = 0;
-          this.apply(id);
-          this.playTrack(t);
-        }
+        if (!existed) t.gain = 0;
+        this.apply(id);
+        this.playTrack(t); // a kept track may have been paused meanwhile
         this.rampTo(id, 1, CROSSFADE_MS);
       }
     }
-    if (this.volumes.size === 0) this.playing = false;
+    if (this.volumes.size === 0 && this.playing) {
+      this.pausedMaster = this.master; // fade out from the level heard now
+      this.playing = false;
+    }
     this.updateLockScreen();
     this.emit();
   }
@@ -314,8 +343,9 @@ class Mixer {
 
   play() {
     if (this.volumes.size === 0) return;
-    this.master = 1;
-    this.playing = true;
+    this.externallyPaused = false;
+    this.refuseResume = false;
+    this.playing = true; // master stays as set, so a play inside the timer fade is not a loud jump
     this.volumes.forEach((_, id) => {
       const t = this.ensureTrack(id);
       if (!t.ramp) t.gain = Math.min(t.gain, 0.0001);
@@ -328,16 +358,45 @@ class Mixer {
     this.emit();
   }
 
-  pause() {
+  /** @param external the native players are already paused (lock screen, call, headphones) */
+  pause(external = false) {
     if (this.playing) this.pausedMaster = this.master;
     this.playing = false;
+    this.externallyPaused = external;
     this.tracks.forEach((t, id) => {
       this.rampTo(id, 0, FADE_OUT_MS, () => {
-        if (!this.playing) this.pauseTrack(t);
+        if (!this.volumes.has(id)) this.release(id); // was removed just before the pause
+        else if (!this.playing) this.pauseTrack(t);
       });
+    });
+    // Pausing an already interrupted player again would cancel its automatic resume after a call.
+    if (!external) this.setControlPlaying(false);
+    this.emit();
+  }
+
+  /** Stop at once, with no fade to wait for: JS timers may not run with the screen locked. */
+  private stopNow() {
+    if (this.playing) this.pausedMaster = this.master;
+    this.playing = false;
+    Array.from(this.tracks.entries()).forEach(([id, t]) => {
+      t.ramp = undefined;
+      t.gain = 0;
+      this.apply(id);
+      if (this.volumes.has(id)) this.pauseTrack(t);
+      else this.release(id);
     });
     this.setControlPlaying(false);
     this.emit();
+  }
+
+  /**
+   * The sleep timer ended (already faded to silence). If a call or the lock screen had paused the
+   * mix, the system may still try to resume it: refuse that once, so sound never returns at night.
+   */
+  endTimer() {
+    if (!this.playing && this.externallyPaused) this.refuseResume = true;
+    this.stopNow();
+    this.master = 1;
   }
 
   /** QA builds only: jump a playing sound to `before` seconds ahead of its loop point. */
@@ -363,6 +422,10 @@ class Mixer {
 
   clear() {
     const ids = Array.from(this.tracks.keys());
+    this.volumes.forEach((v, id) => {
+      const t = this.tracks.get(id);
+      if (t) t.vol = v;
+    });
     this.volumes.clear();
     const wasPlaying = this.playing;
     if (wasPlaying) this.pausedMaster = this.master;

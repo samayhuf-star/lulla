@@ -22,7 +22,7 @@ Stack: Expo (React Native) + StoreKit 2 / Play Billing via `expo-iap`. No Revenu
 1. App is already created: name **Lulla - Sleep Sounds**, bundle ID `com.samay.lulla`, ASC app id `6833056218`.
 2. Subscription group `Lulla Premium` already has `lulla_premium_monthly` and `lulla_premium_yearly`. Complete any missing metadata and review screenshots.
 3. Agreements, Tax, Banking must be Active (Paid Apps agreement). Until this is signed, store prices may not load.
-4. App Privacy: "Data Not Collected" is accurate unless you add analytics. There is no third-party purchase SDK.
+4. App Privacy: do NOT answer "Data Not Collected". RevenueCat receives purchase history and OneSignal (only after opt-in) receives a device ID. Match `ios.privacyManifests` in `app.json`.
 5. Set privacy, terms and support URLs to the app-legal pages listed in the README.
 6. Category: Health & Fitness (or Lifestyle). Age rating 4+. Copyright: Samay Vashsht.
 

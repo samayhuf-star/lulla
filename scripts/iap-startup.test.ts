@@ -103,7 +103,7 @@ describe('onboarding and push consent', () => {
   });
   it('OneSignal requires consent before init and only asks permission after opt-in', () => {
     assert.ok(push.indexOf('setConsentRequired(true)') < push.indexOf('OneSignal.initialize('));
-    assert.match(functionBody(push, 'setPushConsent'), /if \(given\) await OneSignal\.Notifications\.requestPermission/);
+    assert.match(functionBody(push, 'setPushConsent'), /if \(!given\) return false;\s*if \(await OneSignal\.Notifications\.requestPermission/);
     assert.doesNotMatch(functionBody(push, 'initPush'), /requestPermission/);
   });
 });
