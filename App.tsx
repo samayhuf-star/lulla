@@ -244,7 +244,8 @@ export default function App() {
         }
       }
 
-      if (timerPlan) {
+      // The ref is cleared the moment the timer ends; a beat from before the re-render must not fade again.
+      if (timerPlan && timerPlanRef.current === timerPlan) {
         const tl = (timerPlan.endMs - now) / 1000;
         setTimerLeft(Math.max(0, tl));
         mixer.setTimerLeft(tl > 0 ? tl : null);

@@ -68,4 +68,19 @@ describe('screens', () => {
   it('a slow trial check cannot hide the prices', () => {
     assert.match(read('src/purchases.ts'), /withTimeout\(\s*Purchases\.checkTrialOrIntroductoryPriceEligibility/);
   });
+  it('an unknown purchase status never removes Premium', () => {
+    const body = read('src/purchases.ts').split('export async function refreshEntitlements')[1].split('export function')[0];
+    assert.doesNotMatch(body, /return false/);
+    assert.equal((body.match(/return null/g) ?? []).length, 2);
+    assert.match(ui, /if \(active !== null\) setPremium\(active\)/);
+  });
+  it('a refused notification permission is saved and shown as off', () => {
+    const body = read('src/push.ts').split('export async function setPushConsent')[1];
+    assert.match(body, /requestPermission\(true\)\) return true;\s*OneSignal\.setConsentGiven\(false\);\s*await AsyncStorage\.setItem\(KEY, '0'\)/);
+    assert.match(body, /return false;\s*\}\s*$/);
+    assert.match(ui, /setPushConsent\(on\)\.then\(setPushOn\)/);
+  });
+  it('a beat from an already ended timer cannot silence the next play', () => {
+    assert.match(ui, /timerPlan && timerPlanRef\.current === timerPlan/);
+  });
 });
