@@ -21,6 +21,8 @@ export type PlansLoad = { plans: Plan[]; error: string | null };
 const KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
 const UNAVAILABLE = PLANS_UNAVAILABLE;
 const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+/** A slow trial check must not keep the prices hidden: without an answer no trial is promised. */
+const TRIAL_CHECK_TIMEOUT_MS = 5_000;
 let configured = false;
 const entitlementListeners = new Set<(isPremium: boolean) => void>();
 
@@ -57,7 +59,9 @@ async function trialDaysFor(p: PurchasesPackage): Promise<number | null> {
   if (!days) return null;
   if (Platform.OS !== 'ios') return days;
   try {
-    const res = await Purchases.checkTrialOrIntroductoryPriceEligibility([p.product.identifier]);
+    const res = await withTimeout(
+      Purchases.checkTrialOrIntroductoryPriceEligibility([p.product.identifier]), TRIAL_CHECK_TIMEOUT_MS, 'trial eligibility',
+    );
     return res[p.product.identifier]?.status === Purchases.INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE ? days : null;
   } catch (e) {
     logErr('checkTrialOrIntroductoryPriceEligibility', e);
@@ -70,13 +74,12 @@ export async function loadPlans(): Promise<PlansLoad> {
   try {
     const offerings = await withTimeout(Purchases.getOfferings(), PLANS_LOAD_TIMEOUT_MS, 'getOfferings');
     const pkgs = packagesForOffering(offerings);
-    const plans: Plan[] = [];
-    for (const def of PRODUCT_CATALOG) {
+    const found = await Promise.all(PRODUCT_CATALOG.map(async (def): Promise<Plan | null> => {
       const p = findPackageForProduct(pkgs, def);
-      if (p && usablePrice(p.product.priceString)) {
-        plans.push({ ...def, price: p.product.priceString, rcPackage: p, trialDays: await trialDaysFor(p) });
-      }
-    }
+      if (!p || !usablePrice(p.product.priceString)) return null;
+      return { ...def, price: p.product.priceString, rcPackage: p, trialDays: await trialDaysFor(p) };
+    }));
+    const plans = found.filter((p): p is Plan => p !== null);
     if (!plans.length) {
       console.log('[lulla-rc]', 'loadPlans: no priced packages', {
         current: offerings.current?.identifier ?? null,
@@ -90,14 +93,14 @@ export async function loadPlans(): Promise<PlansLoad> {
   }
 }
 
-/** Cached customer info only: no restore, no Apple ID prompt. */
-export async function refreshEntitlements(): Promise<boolean> {
-  if (!(await initIAP())) return false;
+/** Cached customer info only: no restore, no Apple ID prompt. null means unknown, not "no Premium". */
+export async function refreshEntitlements(): Promise<boolean | null> {
+  if (!(await initIAP())) return null;
   try {
     return isPremium(await Purchases.getCustomerInfo());
   } catch (e) {
     logErr('getCustomerInfo', e);
-    return false;
+    return null;
   }
 }
 

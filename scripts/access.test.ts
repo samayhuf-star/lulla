@@ -75,7 +75,7 @@ describe('premium sounds', () => {
 
   it('the tile tap, play button and lock screen all use the same gate', () => {
     assert.match(app, /tileAction\(id, \{ premium, previewLeft: remainingSeconds\(\) \}\) === 'paywall'/);
-    assert.match(app, /mixer\.setRemotePlayGuard\(\(\) => \{\s*if \(!stripBlocked\(\)\)/);
+    assert.match(app, /mixer\.setRemotePlayGuard\(\(\) => \{[^}]*?if \(!stripBlocked\(\)\)/);
     assert.match(app, /else if \(stripBlocked\(\)\)/);
     // QA builds no longer skip the gate; only the explicit qa/play audio check does.
     assert.doesNotMatch(app, /premiumRef\.current \|\| QA_MODE/);

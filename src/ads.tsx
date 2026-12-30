@@ -7,4 +7,6 @@ export const shouldHideAds = (isPro: boolean): boolean => isPro;
 export function setAdsHidden(_hidden: boolean): void {}
 export async function initAds(): Promise<void> {}
 export function maybeShowInterstitial(): void {}
+export const useAdPrivacyChoices = (): boolean => false;
+export async function showAdPrivacyChoices(): Promise<void> {}
 export function BannerSlot() { return null; }

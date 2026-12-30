@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppState, Platform, View } from 'react-native';
+import { mixer } from './mixer';
 
 /** Android is free with ads: every feature is unlocked and no purchase UI is shown. iOS is unchanged (paywall + subscriptions). */
 export const FREE_WITH_ADS = Platform.OS === 'android';
@@ -58,17 +59,31 @@ function loadAppOpen() {
   appOpen.load();
 }
 
+let privacyChoices = false;
+/** Re-renders when ads or the consent state change; true when Google requires a way to change the ad choice. */
+export function useAdPrivacyChoices(): boolean {
+  const [on, setOn] = useState(privacyChoices);
+  useEffect(() => { const l = () => setOn(privacyChoices); listeners.add(l); return () => { listeners.delete(l); }; }, []);
+  return on;
+}
+export async function showAdPrivacyChoices(): Promise<void> {
+  const m = mod(); if (!m) return;
+  try { await m.AdsConsent.showPrivacyOptionsForm(); if (!ready) await initAds(); } catch { /* form unavailable, e.g. offline */ }
+}
+
 export async function initAds(): Promise<void> {
   const m = mod(); if (!m || ready) return;
   try {
-    const { AdsConsent, AdsConsentStatus } = m;
-    const info = await AdsConsent.requestInfoUpdate();
-    if (info.isConsentFormAvailable && info.status === AdsConsentStatus.REQUIRED) await AdsConsent.showForm();
+    const info = await m.AdsConsent.gatherConsent();
+    privacyChoices = info.privacyOptionsRequirementStatus === m.AdsConsentPrivacyOptionsRequirementStatus.REQUIRED;
+    listeners.forEach((l) => l());
+    if (!info.canRequestAds) return; // no consent answer that allows ads: ask nothing from AdMob
     await m.default().initialize();
+    m.default().setAppMuted(true); // people fall asleep with this app: an ad must never make a sound
     ready = true; loadInterstitial(); loadAppOpen(); listeners.forEach((l) => l());
     let prev: string = AppState.currentState ?? 'active';
     AppState.addEventListener('change', (next) => {
-      if (/inactive|background/.test(prev) && next === 'active' && appOpenLoaded && !adsHidden && Date.now() - lastFullscreen > GAP_MS * 2) { lastFullscreen = Date.now(); try { appOpen.show(); } catch { /* ignore */ } }
+      if (/inactive|background/.test(prev) && next === 'active' && appOpenLoaded && !adsHidden && !mixer.playing && Date.now() - lastFullscreen > GAP_MS * 2) { lastFullscreen = Date.now(); try { appOpen.show(); } catch { /* ignore */ } }
       prev = next;
     });
   } catch { /* ads stay off until next launch */ }
@@ -76,7 +91,7 @@ export async function initAds(): Promise<void> {
 
 /** Natural pause: call when the user finishes a task. Shows on every 3rd call and respects a 2 minute gap. */
 export function maybeShowInterstitial(): void {
-  if (!ready || adsHidden) return; actions += 1;
+  if (!ready || adsHidden || mixer.playing) return; actions += 1; // never cover the screen while sounds play
   if (actions % 3 !== 0 || !interLoaded || Date.now() - lastFullscreen < GAP_MS) return;
   lastFullscreen = Date.now(); try { inter.show(); } catch { /* ignore */ }
 }

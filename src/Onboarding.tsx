@@ -2,10 +2,11 @@
 // local sleep profile, then the full-screen paywall (which the listener can close).
 // Shown once; the choice is stored locally. QA builds skip it so the sim harness lands on Home.
 import React, { useState } from 'react';
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { setPushConsent } from './push';
+import { SafeAreaView } from './Screen';
 
 export const ONBOARDING_SCREENS = 10;
 const DONE_KEY = 'lulla.onboarding.done.v1';
@@ -80,9 +81,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const canGo = step.kind === 'name' ? !!(profile.name || '').trim() : step.kind === 'reminders' || !!value;
   const next = () => (last ? finish() : setI(i + 1));
   const reminders = async (on: boolean) => {
-    const p = { ...profile, reminders: on ? 'Yes' : 'No' };
+    const allowed = on && await setPushConsent(true);
+    const p = { ...profile, reminders: allowed ? 'Yes' : 'No' };
     setProfile(p);
-    if (on) await setPushConsent(true);
     await finish(p);
   };
 

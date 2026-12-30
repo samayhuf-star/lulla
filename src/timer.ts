@@ -26,4 +26,12 @@ export function timerGain(nowMs: number, plan: TimerPlan | null): number {
   return (plan.endMs - nowMs) / (plan.endMs - plan.fadeStartMs);
 }
 
+/** The onboarding answer to "How long should sounds play?". undefined means never answered. */
+export function timerFromAnswer(answer: string | undefined): TimerMinutes | undefined {
+  if (answer === '30 minutes') return 30;
+  if (answer === '1 hour') return 60;
+  if (answer === '2 hours') return 120;
+  return answer === 'All night' ? null : undefined;
+}
+
 export const timerDone = (nowMs: number, plan: TimerPlan | null) => !!plan && nowMs >= plan.endMs;

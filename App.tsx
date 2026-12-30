@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, FlatList, Linking, Modal, Pressable, SafeAreaView,
+  AccessibilityInfo, ActivityIndicator, Alert, FlatList, Linking, Modal, Pressable,
   ScrollView, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -9,7 +9,7 @@ import * as Haptics from 'expo-haptics';
 import * as SplashScreen from 'expo-splash-screen';
 
 import { CATEGORIES, SOUNDS, SOUND_BY_ID, TIMER_OPTIONS, Category } from './src/catalog';
-import { planTimer, timerDone, timerGain, type TimerMinutes, type TimerPlan } from './src/timer';
+import { planTimer, timerDone, timerFromAnswer, timerGain, type TimerMinutes, type TimerPlan } from './src/timer';
 import { FREE_SECONDS, PRIVACY_URL, QA_MODE, SUPPORT_URL, TERMS_URL } from './src/config';
 import { parseQaUrl } from './src/qa';
 import { CREDITS, CREDITS_PAGE_URL } from './src/credits';
@@ -17,13 +17,14 @@ import { planButtonText } from './src/introOffer';
 import { FrequenciesHero } from './src/FrequenciesHero';
 import { HERO_CATEGORY } from './src/hero';
 import { mixer } from './src/mixer';
+import { SHEET_BOTTOM, SafeAreaView } from './src/Screen';
 import { addUsed, loadUsed, persistUsed, remainingSeconds, setUsedForQa } from './src/trial';
 import {
   PAYWALL_SUB, PAYWALL_TITLE, blockedInMix, countsTowardPreview, isLocked, onPreviewEnded, tileAction,
 } from './src/access';
 import { Onboarding, onboardingDone, getProfile, categoryFor } from './src/Onboarding';
 import { getPushConsent, initPush, setPushConsent } from './src/push';
-import { FREE_WITH_ADS, BannerSlot, hasAllFeatures, initAds, maybeShowInterstitial, setAdsHidden, shouldHideAds } from './src/ads';
+import { FREE_WITH_ADS, BannerSlot, hasAllFeatures, initAds, maybeShowInterstitial, setAdsHidden, shouldHideAds, showAdPrivacyChoices, useAdPrivacyChoices } from './src/ads';
 import { buy, initIAP, loadPlans, onEntitlementChange, refreshEntitlements, restore, type Plan } from './src/purchases';
 import {
   LOADING_PRICES, PLANS_UNAVAILABLE, PRICES_PENDING, RETRY_LABEL, autoRenewCopy,
@@ -104,20 +105,38 @@ export default function App() {
   const premiumRef = useRef(false);
   const lastTick = useRef(0);
   const sinceSave = useRef(0);
+  const timerPlanRef = useRef<TimerPlan | null>(null);
+  const allNightRef = useRef(false);
+  /** Onboarding answer to "How long should sounds play?"; undefined when never answered. */
+  const usualTimer = useRef<TimerMinutes | undefined>(undefined);
+  const sheetOpen = useRef(false);
 
   // Free with ads: every sound is free (hasAllFeatures); only real Premium (RevenueCat) removes the ads (shouldHideAds).
   const unlocked = hasAllFeatures(premium);
+  const adPrivacyChoices = useAdPrivacyChoices();
   useEffect(() => {
     premiumRef.current = unlocked;
   }, [unlocked]);
   useEffect(() => { setAdsHidden(shouldHideAds(premium)); }, [premium]);
   useEffect(() => { initAds(); }, []); // ads build only (no-op elsewhere)
+  useEffect(() => {
+    sheetOpen.current = showMix || showTimer || showSettings || showCredits;
+  }, [showMix, showTimer, showSettings, showCredits]);
+
+  /** iOS cannot present the paywall over another open sheet, so close that one first. */
+  const openPaywall = () => {
+    if (!sheetOpen.current) { setShowPaywall(true); return; }
+    setShowMix(false); setShowTimer(false); setShowSettings(false); setShowCredits(false);
+    setTimeout(() => setShowPaywall(true), 400);
+  };
 
   /** Pick a sleep timer option. All night (null) schedules nothing: the loops play until stopped. */
   const applyTimer = (minutes: TimerMinutes) => {
     mixer.setMaster(1);
     const now = nowMs();
     const plan = planTimer(now, minutes);
+    timerPlanRef.current = plan;
+    allNightRef.current = minutes === null;
     setTimerPlan(plan);
     setAllNight(minutes === null);
     setTimerLeft(plan ? (plan.endMs - now) / 1000 : 0);
@@ -128,6 +147,22 @@ export default function App() {
       setQaTimer(line);
       qaLog(line);
     }
+  };
+
+  /** Playback starts by hand: count from now, and use the listener's usual timer if none is set. */
+  const onStart = () => {
+    lastTick.current = nowMs();
+    if (!timerPlanRef.current && !allNightRef.current && usualTimer.current !== undefined) applyTimer(usualTimer.current);
+  };
+
+  /** Stops the mix when the sleep timer is over. Returns true if it just ended. */
+  const endTimerIfDue = (now: number): boolean => {
+    if (!timerDone(now, timerPlanRef.current)) return false;
+    if (QA_MODE) qaLog(`timer done ${new Date(now).toISOString()}: pausing (was playing ${mixer.playing})`);
+    mixer.endTimer();
+    timerPlanRef.current = null;
+    setTimerPlan(null);
+    return true;
   };
 
   /**
@@ -159,20 +194,23 @@ export default function App() {
 
     (async () => {
       await initIAP();
-      setPremium(await refreshEntitlements());
+      const active = await refreshEntitlements();
+      if (active !== null) setPremium(active);
     })();
 
     // Push: OneSignal starts with consent required; nothing is sent until the listener opts in.
     (async () => {
       await initPush();
       setPushOn(await getPushConsent());
+      usualTimer.current = timerFromAnswer((await getProfile()).timer);
       if (!QA_MODE && !(await onboardingDone())) setShowOnboarding(true);
     })();
 
     // Lock screen / Control Center play goes through the same gate as the play button:
     // free sounds always play; premium sounds only with premium or preview time left.
     mixer.setRemotePlayGuard(() => {
-      if (!stripBlocked()) { setShowPaywall(true); return false; }
+      endTimerIfDue(nowMs()); // a call may have outlasted the timer: the mixer then refuses the resume
+      if (!stripBlocked()) { openPaywall(); return false; }
       lastTick.current = nowMs();
       return true;
     });
@@ -190,7 +228,7 @@ export default function App() {
 
   // 1s heartbeat: trial accounting (timestamp-based, robust to JS throttling) + sleep timer
   useEffect(() => {
-    const id = setInterval(() => {
+    const beat = () => {
       const now = nowMs();
       const delta = Math.min(FREE_SECONDS, Math.max(0, (now - lastTick.current) / 1000));
       lastTick.current = now;
@@ -205,7 +243,7 @@ export default function App() {
           const end = onPreviewEnded(mixer.active());
           if (end.pauseAndPaywall) {
             mixer.pause();
-            setShowPaywall(true);
+            openPaywall();
           } else {
             end.remove.forEach((id) => mixer.toggle(id));
           }
@@ -221,12 +259,7 @@ export default function App() {
           mixer.setMaster(g); // last 60 s fade-out
           if (QA_MODE) qaLog(`timer fade ${new Date(now).toISOString()} gain ${g.toFixed(3)} playing ${mixer.playing}`);
         }
-        if (timerDone(now, timerPlan)) {
-          if (QA_MODE) qaLog(`timer done ${new Date(now).toISOString()}: pausing (was playing ${mixer.playing})`);
-          mixer.pause();
-          mixer.setMaster(1);
-          setTimerPlan(null);
-        }
+        endTimerIfDue(now);
       } else {
         mixer.setTimerLeft(null);
       }
@@ -235,8 +268,11 @@ export default function App() {
         setQaLine(line);
         if (line) qaLog(`pos ${new Date(now).toISOString()} ${line}`);
       }
-    }, 1000);
-    return () => clearInterval(id);
+    };
+    const id = setInterval(beat, 1000);
+    // The interval can stop while the screen is locked; the players' own updates keep the beat going.
+    const unPulse = mixer.onPulse(() => { if (nowMs() - lastTick.current >= 1000) beat(); });
+    return () => { clearInterval(id); unPulse(); };
   }, [timerPlan]);
 
   // QA builds only (EXPO_PUBLIC_LULLA_QA=1, never set for store builds): lulla://qa/play/<id>
@@ -306,7 +342,7 @@ export default function App() {
 
   const onTile = (id: string) => {
     tap();
-    tapTile(id, premiumRef.current, () => setShowPaywall(true), () => { lastTick.current = nowMs(); });
+    tapTile(id, premiumRef.current, () => setShowPaywall(true), onStart);
   };
 
   const onHero = () => heroTap(reduceMotion, setCat);
@@ -314,7 +350,7 @@ export default function App() {
   const onPlayPause = () => {
     if (mixer.active().length === 0) return;
     if (mixer.playing) mixer.pause();
-    else if (stripBlocked()) { lastTick.current = nowMs(); mixer.play(); }
+    else if (stripBlocked()) { onStart(); mixer.play(); }
     else setShowPaywall(true);
   };
 
@@ -326,9 +362,10 @@ export default function App() {
     <LinearGradient colors={[C.bg1, C.bg2, C.bg3]} style={styles.fill}>
       <StatusBar style="light" />
       <Modal visible={showOnboarding} animationType="none" onRequestClose={() => {}}>
-        <Onboarding onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); getProfile().then((p) => { const c = categoryFor(p); if (c && (CATEGORIES as string[]).includes(c)) setCat(c as Category); }); if (!FREE_WITH_ADS && !premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
+        <Onboarding onDone={() => { setShowOnboarding(false); getPushConsent().then(setPushOn); getProfile().then((p) => { usualTimer.current = timerFromAnswer(p.timer); const c = categoryFor(p); if (c && (CATEGORIES as string[]).includes(c)) setCat(c as Category); }); if (!FREE_WITH_ADS && !premiumRef.current) setTimeout(() => setShowPaywall(true), 400); }} />
       </Modal>
       <SafeAreaView style={styles.fill}>
+        <View style={styles.fill}>
         <View style={styles.header}>
           <View>
             <Text style={styles.title} maxFontSizeMultiplier={1.4}>Lulla</Text>
@@ -421,8 +458,9 @@ export default function App() {
             <Text style={styles.sideLabel} maxFontSizeMultiplier={1.6}>{timerPlan ? fmt(timerLeft) : allNight ? 'All night' : 'Timer'}</Text>
           </Pressable>
         </View>
+        </View>
+        <BannerSlot />
       </SafeAreaView>
-      <BannerSlot />
 
       {/* Mix sheet */}
       <Modal visible={showMix} transparent animationType={sheetAnim} onRequestClose={() => setShowMix(false)}>
@@ -493,13 +531,18 @@ export default function App() {
             <Text style={styles.timerText}>Restore purchases</Text>
           </Pressable>)}
           {!premium && !FREE_WITH_ADS ? (
-            <Pressable style={styles.timerRow} onPress={() => { setShowSettings(false); setShowPaywall(true); }} accessibilityRole="button">
+            <Pressable style={styles.timerRow} onPress={() => openPaywall} accessibilityRole="button">
               <Text style={styles.timerText}>{'Unlock all sounds'}</Text>
             </Pressable>
           ) : null}
-          <Pressable style={styles.timerRow} onPress={() => { const on = !pushOn; setPushOn(on); setPushConsent(on); }} accessibilityRole="switch" accessibilityState={{ checked: pushOn }}>
+          <Pressable style={styles.timerRow} onPress={() => { const on = !pushOn; setPushOn(on); setPushConsent(on).then(setPushOn); }} accessibilityRole="switch" accessibilityState={{ checked: pushOn }}>
             <Text style={styles.timerText}>Bedtime reminders: {pushOn ? 'On' : 'Off'}</Text>
           </Pressable>
+          {adPrivacyChoices ? (
+            <Pressable style={styles.timerRow} onPress={showAdPrivacyChoices} accessibilityRole="button">
+              <Text style={styles.timerText}>Ad privacy choices</Text>
+            </Pressable>
+          ) : null}
           <Pressable style={styles.timerRow} onPress={() => Linking.openURL(TERMS_URL)}><Text style={styles.timerText}>Terms of Use</Text></Pressable>
           <Pressable style={styles.timerRow} onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={styles.timerText}>Privacy Policy</Text></Pressable>
           <Pressable style={styles.timerRow} onPress={() => { setShowSettings(false); setShowCredits(true); }} accessibilityRole="button">
@@ -582,9 +625,6 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
-    setPlans([]);
-    setPlansError(null);
-    setPlansLoading(true);
     loadPlans().then((result) => {
       if (cancelled) return;
       setPlans(result.plans);
@@ -606,7 +646,8 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
     }).finally(() => {
       if (!cancelled) setPlansLoading(false);
     });
-    return () => { cancelled = true; };
+    // Closing or retrying resets the list, so the next load starts from the loading state.
+    return () => { cancelled = true; setPlans([]); setPlansError(null); setPlansLoading(true); };
   }, [visible, reloadToken]);
 
   const onBuy = async (plan: Plan) => {
@@ -636,7 +677,8 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
           <Pressable onPress={onClose} style={styles.close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" testID="paywall-close">
             <Text style={styles.closeText}>✕</Text>
           </Pressable>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
+          <ScrollView style={styles.fill} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+          <View style={{ flexGrow: 1, justifyContent: 'center' }}>
             <Text style={{ fontSize: 64, textAlign: 'center' }}>🌙</Text>
             <Text style={styles.payTitle}>{PAYWALL_TITLE}</Text>
             <Text style={styles.paySub}>{PAYWALL_SUB}</Text>
@@ -685,6 +727,7 @@ function Paywall({ visible, onClose, onUnlocked, reduceMotion }: {
             <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={styles.link}>Privacy</Text></Pressable>
             <Pressable onPress={() => Linking.openURL(SUPPORT_URL)}><Text style={styles.link}>Support</Text></Pressable>
           </View>
+          </ScrollView>
         </SafeAreaView>
       </LinearGradient>
     </Modal>
@@ -731,7 +774,7 @@ const styles = StyleSheet.create({
   playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.accent2, alignItems: 'center', justifyContent: 'center' },
   playIcon: { color: '#fff', fontSize: 22, fontWeight: '800' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { backgroundColor: '#1d0f3d', padding: 20, paddingBottom: 36, borderTopLeftRadius: 26, borderTopRightRadius: 26 },
+  sheet: { backgroundColor: '#1d0f3d', padding: 20, paddingBottom: SHEET_BOTTOM, borderTopLeftRadius: 26, borderTopRightRadius: 26 },
   sheetTitle: { color: C.text, fontSize: 20, fontWeight: '800', marginBottom: 12 },
   sub: { color: C.sub },
   mixRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },

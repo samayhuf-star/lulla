@@ -2,7 +2,7 @@
 const base = require('./app.json').expo;
 
 const ADMOB_ANDROID_APP_ID = 'ca-app-pub-1744216572388334~8629179808';
-const ANDROID_VERSION_CODE = 7;
+const ANDROID_VERSION_CODE = 8;
 
 module.exports = () => {
   const iosBuild = process.env.EAS_BUILD_PLATFORM === 'ios';

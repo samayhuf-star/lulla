@@ -25,3 +25,22 @@ test('Android is free with ads; real Premium (RevenueCat) stays and stops all ad
 test('AdMob plugin is skipped for iOS builds', () => {
   assert.ok(cfg.includes("EAS_BUILD_PLATFORM === 'ios'"));
 });
+
+test('no ad sound, and no full-screen ad while sounds play', () => {
+  assert.match(ads, /initialize\(\);\s*m\.default\(\)\.setAppMuted\(true\)/);
+  assert.match(ads, /if \(!ready \|\| adsHidden \|\| mixer\.playing\) return/);
+  assert.match(ads, /appOpenLoaded && !adsHidden && !mixer\.playing/);
+});
+
+test('ads need consent, and the choice can be changed in Settings', () => {
+  assert.ok(ads.indexOf('if (!info.canRequestAds) return;') > 0);
+  assert.ok(ads.indexOf('if (!info.canRequestAds) return;') < ads.indexOf('.initialize()'));
+  assert.match(app, /Ad privacy choices/);
+});
+
+test('AdMob and Firebase are not linked into the iOS app', () => {
+  const rn = readFileSync(new URL('../react-native.config.js', import.meta.url), 'utf8');
+  for (const p of ['react-native-google-mobile-ads', '@react-native-firebase/app', '@react-native-firebase/analytics']) {
+    assert.ok(rn.includes(`'${p}': { platforms: { ios: null } }`), p);
+  }
+});

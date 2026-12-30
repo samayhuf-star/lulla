@@ -3,5 +3,8 @@
 module.exports = {
   dependencies: {
     'react-native-google-mobile-ads': { platforms: { ios: null } },
+    // Firebase has only an Android config file. Linked on iOS without one, it breaks the build.
+    '@react-native-firebase/app': { platforms: { ios: null } },
+    '@react-native-firebase/analytics': { platforms: { ios: null } },
   },
 };
