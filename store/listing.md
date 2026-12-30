@@ -5,19 +5,19 @@
 **Keywords (iOS, 100 max):** sleep,sounds,white noise,rain,relax,calm,ocean,nature,timer,baby,focus,brown noise,asmr
 
 **Full description (iOS)**
-Fall asleep faster with Lulla. Pick a sound, layer your own mix, set a timer, and drift off.
+Wind down with Lulla. Pick a sound, layer your own mix, set a timer, and drift off.
 
-• 25 calming sounds: rain, rain on window, ocean, creek, waterfall, wind, forest, fireplace, thunder and more
-• White, pink and brown noise for focus, babies and tinnitus relief
+• 43 calming sounds: rain, rain on window, ocean, creek, waterfall, wind, forest, fireplace, thunder and more
+• White, pink and brown noise for bedtime, naps and quiet focus
 • Mix any sounds together and set each volume
-• Sleep timer from 10 minutes to 3 hours with a gentle fade-out
+• Sleep timer from 10 minutes to 4 hours with a gentle fade-out, or play all night
 • Keeps playing with the screen off
 
-Seven sounds are free forever. Lulla Premium is an auto-renewing yearly or monthly subscription. The price is shown in the app before you buy, and you can cancel anytime in your Apple ID settings.
+Seven sounds are free forever. Lulla Premium unlocks the rest, as an auto-renewing subscription or a one-time purchase where offered. The price is shown in the app before you buy, and you can cancel anytime in your Apple ID settings.
 
 **Category:** Health & Fitness · **Age rating:** 4+ / Everyone
 **Subscription display name:** Lulla Premium
-**Product IDs:** `lulla_premium_yearly` (1 year), `lulla_premium_monthly` (1 month)
+**Product IDs in the app:** `lulla_premium_yearly` (1 year), `lulla_premium_monthly` (1 month), `lulla_premium_weekly` (1 week), `lulla_premium_lifetime` (one-time)
 **Prices:** shown in the app from the store (USA prices from the 13 Nov 2026 pricing decision: $19.99 / year and $2.99 / month, each with a 7-day free trial; set in App Store Connect by a separate worker)
 
 **Privacy:** https://samayhuf-star.github.io/app-legal/lulla/privacy.html
