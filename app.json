@@ -11,7 +11,7 @@
     "ios": {
       "bundleIdentifier": "com.samay.lulla",
       "supportsTablet": false,
-      "buildNumber": "1",
+      "buildNumber": "12",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio",
@@ -83,7 +83,7 @@
     },
     "android": {
       "package": "com.samay.lulla",
-      "versionCode": 1,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#150a2e",
         "foregroundImage": "./assets/android-icon-foreground-v2.png",
@@ -109,7 +109,13 @@
           "imageWidth": 200
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "microphonePermission": "Lulla only plays sounds. It never records and does not use the microphone."
+        }
+      ],
       "expo-secure-store",
       "expo-asset",
       "expo-build-properties",
@@ -127,6 +133,6 @@
         "projectId": "cf050aa6-2a3d-434d-ab15-f142be58d75c"
       }
     },
-    "owner": "krosz"
+    "owner": "krosz-3"
   }
 }
